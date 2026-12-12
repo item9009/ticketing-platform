@@ -1,0 +1,35 @@
+spring:
+  application:
+    name: ticketing-platform
+
+  # 로컬 개발: docker compose up -d 로 띄운 MySQL에 접속 (compose.yaml)
+  # 운영 환경에서는 환경 변수(DB_URL, DB_USERNAME, DB_PASSWORD)로 덮어씁니다.
+  datasource:
+    url: ${DB_URL:jdbc:mysql://localhost:3306/ticketing?connectionTimeZone=Asia/Seoul&forceConnectionTimeZoneToSession=true&characterEncoding=UTF-8}
+    username: ${DB_USERNAME:ticketing}
+    password: ${DB_PASSWORD:ticketing}
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      # 스키마는 Flyway가 만들고, Hibernate는 엔티티와 테이블이 맞는지만 검사합니다. (ADR-008)
+      ddl-auto: validate
+    properties:
+      hibernate:
+        format_sql: true
+        default_batch_fetch_size: 100
+        jdbc:
+          time_zone: Asia/Seoul
+
+  flyway:
+    locations: classpath:db/migration
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+logging:
+  level:
+    org.hibernate.SQL: debug

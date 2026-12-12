@@ -1,0 +1,27 @@
+# 로컬 개발용 MySQL
+# 실행: docker compose up -d   /   종료: docker compose down   /   데이터까지 삭제: docker compose down -v
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: ticketing-mysql
+    environment:
+      MYSQL_DATABASE: ticketing
+      MYSQL_USER: ticketing
+      MYSQL_PASSWORD: ticketing
+      MYSQL_ROOT_PASSWORD: root
+      TZ: Asia/Seoul # ADR-006: MySQL 시스템 시간대 (time_zone 기본값 SYSTEM)
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+    ports:
+      - "${MYSQL_PORT:-3306}:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  mysql-data:
