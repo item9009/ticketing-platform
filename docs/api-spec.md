@@ -159,9 +159,9 @@ Spring 6부터 기본 지원하는 **RFC 9457 Problem Details** 형식을 따르
 
 | 필드 | 타입 | 필수 | 검증 |
 |---|---|---|---|
-| email | string | O | 이메일 형식, 최대 100자 |
+| email | string | O | 이메일 형식, 최대 255자 |
 | password | string | O | 8~20자, 영문·숫자·특수문자 각 1개 이상 |
-| name | string | O | 1~30자 |
+| name | string | O | 1~50자 |
 
 **Response** `201 Created` · `Location: /api/v1/members/me`
 ```json
@@ -509,7 +509,7 @@ R1 응답에 `venueName`, `cancelledAt`, `cancellable`을 더한 형태입니다
 
 | 필드 | 검증 |
 |---|---|
-| title | 1~100자 |
+| title | 1~200자 |
 | venueName | 1~100자 |
 | startDate, endDate | startDate ≤ endDate |
 | runningMinutes | 1 이상 |

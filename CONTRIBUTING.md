@@ -18,7 +18,7 @@ ticketing-platform/
 │   ├── perf/         # 부하 테스트 결과
 │   └── troubleshooting/
 ├── k6/               # 부하 테스트 스크립트 (2개월차~)
-├── docker-compose.yml
+├── compose.yaml      # 로컬 MySQL
 └── README.md
 ```
 

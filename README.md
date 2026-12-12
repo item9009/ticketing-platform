@@ -11,11 +11,11 @@
 
 | 구분 | 기술 |
 |---|---|
-| Language / Framework | Java 21, Spring Boot 3.x |
-| Persistence | Spring Data JPA, MySQL 8 |
+| Language / Framework | Java 21, Spring Boot 4.2 |
+| Persistence | Spring Data JPA, MySQL 8.4, Flyway |
 | Security | Spring Security, JWT (Access Token) |
-| Test | JUnit 5 |
-| CI/CD · 배포 | GitHub Actions, Docker, 클라우드 배포 |
+| Test | JUnit 5, Testcontainers (MySQL) |
+| CI/CD · 배포 | GitHub Actions, Docker (로컬 DB는 Docker Compose), 클라우드 배포 |
 | 이후 도입 예정 | Redis, k6, Prometheus/Grafana, Resilience4j, Kafka, Spring Batch |
 
 ---
@@ -230,11 +230,28 @@ erDiagram
 
 ## 9. API 명세
 
-> 작성 예정 (Swagger / OpenAPI로 공개)
+- 설계 문서: [docs/api-spec.md](docs/api-spec.md) (공통 규칙, 엔드포인트, 에러 코드)
+- Swagger UI: 작성 예정 (1개월차에 springdoc으로 공개)
 
 ## 10. 실행 방법
 
-> 작성 예정
+**필요한 것:** JDK 21, Docker Desktop
+
+```bash
+# 1. 로컬 MySQL 실행 (Asia/Seoul, utf8mb4)
+docker compose up -d
+
+# 2. 애플리케이션 실행 (Flyway가 스키마를 자동 생성)
+./gradlew bootRun          # Windows: .\gradlew.bat bootRun
+
+# 3. 확인
+curl http://localhost:8080/actuator/health   # {"status":"UP"}
+```
+
+**테스트:** `./gradlew test` (Testcontainers가 MySQL 컨테이너를 띄우므로 Docker가 켜져 있어야 합니다)
+
+**DB 접속 정보 (로컬):** `localhost:3306` / DB `ticketing` / 계정 `ticketing` · `ticketing`
+3306 포트를 이미 쓰고 있으면 `MYSQL_PORT=3307 docker compose up -d`로 바꾸고, 실행 시 `DB_URL`을 같은 포트로 지정합니다.
 
 ## 11. 성능 측정 기록
 
@@ -278,12 +295,16 @@ erDiagram
 - **이유:** MVP 범위를 줄이고, 토큰 저장소를 DB 테이블로 만들었다가 다시 옮기는 일을 피한다.
 
 ### ADR-006. 시간 기준을 Asia/Seoul로 통일한다
-- **결정:** JVM(`TZ`), MySQL(`time_zone`), JDBC URL(`serverTimezone`)을 모두 `Asia/Seoul`로 설정한다.
+- **결정:** JVM(`TimeZone.setDefault`, `user.timezone`), MySQL(컨테이너 `TZ` → `time_zone=SYSTEM`), JDBC URL(`connectionTimeZone`, Connector/J 8의 `serverTimezone` 후속 이름)을 모두 `Asia/Seoul`로 설정한다. 테스트로 JVM과 DB 시각이 일치하는지 검증한다.
 - **이유:** 국내 서비스이고, 예매 오픈·마감·취소 기한처럼 시간을 비교하는 정책이 많다. EC2·RDS의 기본값이 UTC라서 설정을 명시하지 않으면 9시간 차이 버그가 생기기 쉽다.
 
 ### ADR-007. 외부에는 예매번호를 노출한다
 - **결정:** `reservation`에 `reservation_no`를 두고, API에서는 `id` 대신 이 값을 사용한다.
 - **이유:** 순차 ID가 노출되면 판매량을 추정하거나 남의 예매를 순서대로 조회하려는 시도가 쉬워진다. 4개월차에 PG 주문번호로도 사용한다.
+
+### ADR-008. 스키마는 Flyway로 관리하고 Hibernate는 검증만 한다
+- **결정:** 테이블은 `db/migration`의 Flyway 스크립트로 만들고, `spring.jpa.hibernate.ddl-auto=validate`로 엔티티와 테이블이 맞는지만 검사한다. 테스트는 H2 대신 Testcontainers로 실제 MySQL에서 실행한다.
+- **이유:** `ddl-auto`에 맡기면 VARCHAR 길이·인덱스·제약이 코드에 남지 않고, 운영 DB에 그대로 쓸 수 없다. 2개월차 `version` 컬럼, 4개월차 결제 테이블처럼 스키마가 바뀌는 과정이 `V2__...sql` 파일로 그대로 기록되는 것이 이 프로젝트의 목적과도 맞는다. H2는 MySQL 문법·락 동작이 달라 2개월차 동시성 테스트를 신뢰할 수 없다.
 
 ---
 
@@ -291,5 +312,7 @@ erDiagram
 
 - [x] 1주차: 요구사항 정의
 - [x] 1주차: ERD 설계
-- [ ] 1주차: GitHub 저장소·브랜치 전략·커밋 컨벤션 ← **다음 작업**
-- [ ] 2주차: REST API 명세
+- [x] 1주차: GitHub 저장소·브랜치 전략·커밋 컨벤션
+- [x] 2주차: REST API 명세
+- [x] 2주차: Spring Boot 프로젝트 세팅 (JPA·MySQL·Docker Compose·Flyway)
+- [ ] 2주차: 회원가입·로그인 (Spring Security·JWT) ← **다음 작업**
