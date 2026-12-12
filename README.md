@@ -1,0 +1,295 @@
+# 🎫 공연·팝업 티켓 예매 플랫폼
+
+인기 공연·팝업의 좌석을 오픈 시간에 선착순으로 예매하는 플랫폼입니다.
+
+> 이 프로젝트는 **모놀리식 MVP에서 시작해, 문제를 재현하고 측정하고 개선하면서 아키텍처를 단계적으로 진화시키는 과정**을 기록합니다.
+> 모든 개선은 `문제 재현 → 측정 → 개선 → 재측정` 순서를 따르고, 중요한 결정은 하단의 ADR에 남깁니다.
+
+---
+
+## 1. 기술 스택 (v1 기준)
+
+| 구분 | 기술 |
+|---|---|
+| Language / Framework | Java 21, Spring Boot 3.x |
+| Persistence | Spring Data JPA, MySQL 8 |
+| Security | Spring Security, JWT (Access Token) |
+| Test | JUnit 5 |
+| CI/CD · 배포 | GitHub Actions, Docker, 클라우드 배포 |
+| 이후 도입 예정 | Redis, k6, Prometheus/Grafana, Resilience4j, Kafka, Spring Batch |
+
+---
+
+## 2. 아키텍처 진화 로드맵
+
+| 단계 | 기간 | 주제 | 핵심 |
+|---|---|---|---|
+| v1 | 1개월차 | 모놀리식 MVP | 도메인 설계, REST API, 테스트, CI/CD, 배포 |
+| v1.1 | 2개월차 | 동시성 제어 | 중복 예매 재현 → 비관적 락 / 낙관적 락 / Redis 분산락 / DB 제약 비교, 모니터링 |
+| v1.2 | 3개월차 | 트래픽 대응 | Redis 대기열, 캐싱, 인덱스·쿼리 튜닝 |
+| v2 | 4개월차 | 결제 | PG 테스트 연동, 멱등성 키, 상태 머신, 보상 처리, Resilience4j |
+| v3 | 5개월차 | 이벤트 기반 분리 | Kafka, 트랜잭셔널 아웃박스, 비동기 알림·정산, Spring Batch |
+| — | 6개월차 | 마무리 | 장애 시나리오 테스트, 아키텍처 변천사, 문서화 |
+
+---
+
+## 3. 사용자 역할
+
+| 역할 | 권한 |
+|---|---|
+| 비회원 | 공개된 공연·회차·좌석 조회 |
+| 회원 | 조회, 예매, 내 예매 내역 확인, 예매 취소 |
+| 관리자 | 공연·회차·좌석 등록, 공연 공개 상태 변경 (MVP에서는 화면 없이 API로만) |
+
+---
+
+## 4. 핵심 도메인
+
+| 도메인 | 설명 | 주요 속성 |
+|---|---|---|
+| 회원 (Member) | 예매하는 사람 | 이메일, 비밀번호, 이름, 권한 |
+| 공연 (Performance) | 공연이나 팝업 하나 | 제목, 장소, 기간, 관람 시간, 예매 오픈 일시, 공개 상태 |
+| 회차 (Schedule) | 공연의 특정 날짜·시간 | 공연(N:1), 시작 일시 |
+| 좌석 등급 (SeatGrade) | 등급별 가격 | VIP·R·S, 가격 |
+| 회차별 좌석 (ScheduleSeat) | 특정 회차의 특정 좌석 | 회차, 구역·열·번호, 등급, 상태 |
+| 예매 (Reservation) | 회원이 좌석을 예매한 기록 | 예매번호, 회원, 회차, 좌석들, 총액, 상태 |
+
+좌석은 **회차 단위**로 관리합니다. 같은 A열 1번이라도 회차마다 상태가 다르기 때문입니다. (→ ADR-001)
+
+---
+
+## 5. MVP 기능 (1개월차)
+
+- [ ] 회원가입, 로그인 (JWT Access Token)
+- [ ] 공연 목록·상세, 회차 목록 조회 (공개 상태인 공연만)
+- [ ] 회차별 좌석 배치도와 잔여석 조회
+- [ ] 좌석 선택 후 예매
+- [ ] 내 예매 목록 조회, 예매 취소
+- [ ] 관리자: 공연·회차·좌석 등록, 공연 공개 상태 변경
+
+**MVP에서 하지 않는 것:** 결제(4개월차), 대기열(3개월차), 알림(5개월차), 리프레시 토큰(2개월차), 관리자 화면, 소셜 로그인, 할인·쿠폰
+
+---
+
+## 6. 정책
+
+| 번호 | 정책 | 내용 |
+|---|---|---|
+| P1 | 좌석 방식 | 지정석. 사용자가 좌석을 직접 선택 |
+| P2 | 1회 예매 최대 좌석 수 | 4석 |
+| P3 | 1인당 회차별 한도 | 같은 회차에서 `CONFIRMED` 상태 예매 기준 누적 4석까지 (취소된 예매는 제외) |
+| P4 | 오픈 전 예매 불가 | `booking_open_at` 이전 요청은 거절 |
+| P5 | 예매 상태 | MVP는 요청 즉시 `CONFIRMED`. 4개월차에 `PENDING`(좌석 임시 점유 5분) → `CONFIRMED`로 확장 |
+| P6 | 취소 가능 기한 | 회차 시작 24시간 전까지. 취소 수수료는 MVP에서 제외 |
+| P7 | 중복 예매 불가 | 같은 회차의 같은 좌석은 한 명만. **MVP에서는 락 없이 구현**하고 2개월차에 재현·해결 (→ ADR-002) |
+| P8 | 예매 마감 | 회차 시작 1시간 전까지 예매 가능. 이후 요청은 거절 |
+| P9 | 공개 상태 | `OPEN` 상태인 공연만 사용자에게 노출되고 예매 가능 |
+
+---
+
+## 7. 비기능 요구사항 (목표 수치)
+
+부하 테스트의 기준으로 삼기 위해 미리 가정한 값입니다.
+
+- **가정 시나리오:** 좌석 1,000석인 회차에 오픈 시점 동시 사용자 10,000명
+- **정합성:** 중복 예매 0건 (최우선)
+- **응답시간:** 좌석 조회 p95 ≤ 200ms, 예매 요청 p95 ≤ 500ms
+- **시간 기준:** 서버(JVM)·DB·JDBC 커넥션 모두 `Asia/Seoul`로 통일 (→ ADR-006)
+
+---
+
+## 8. ERD
+
+```mermaid
+erDiagram
+    MEMBER ||--o{ RESERVATION : "예매한다"
+    PERFORMANCE ||--o{ SEAT_GRADE : "등급을 가진다"
+    PERFORMANCE ||--o{ SCHEDULE : "회차를 가진다"
+    SCHEDULE ||--o{ SCHEDULE_SEAT : "좌석을 가진다"
+    SEAT_GRADE ||--o{ SCHEDULE_SEAT : "등급이 매겨진다"
+    SCHEDULE ||--o{ RESERVATION : "예매된다"
+    RESERVATION ||--|{ RESERVATION_SEAT : "좌석을 포함한다"
+    SCHEDULE_SEAT ||--o{ RESERVATION_SEAT : "예매 이력"
+
+    MEMBER {
+        bigint id PK "회원 ID"
+        varchar(255) email UK "이메일"
+        varchar(100) password "비밀번호 (BCrypt)"
+        varchar(50) name "이름"
+        varchar(20) role "권한 (USER, ADMIN)"
+        datetime created_at "생성일시"
+        datetime updated_at "수정일시"
+    }
+    PERFORMANCE {
+        bigint id PK "공연 ID"
+        varchar(200) title "공연명"
+        varchar(100) venue_name "공연장명"
+        date start_date "공연 시작일"
+        date end_date "공연 종료일"
+        int running_minutes "관람 시간(분)"
+        datetime booking_open_at "예매 오픈 일시"
+        varchar(20) status "공개 상태 (READY, OPEN, CLOSED)"
+        datetime created_at "생성일시"
+        datetime updated_at "수정일시"
+    }
+    SEAT_GRADE {
+        bigint id PK "좌석 등급 ID"
+        bigint performance_id FK "공연 ID"
+        varchar(20) name "등급명 (VIP, R, S)"
+        int price "가격"
+        datetime created_at "생성일시"
+        datetime updated_at "수정일시"
+    }
+    SCHEDULE {
+        bigint id PK "회차 ID"
+        bigint performance_id FK "공연 ID"
+        datetime start_at "회차 시작 일시"
+        datetime created_at "생성일시"
+        datetime updated_at "수정일시"
+    }
+    SCHEDULE_SEAT {
+        bigint id PK "회차별 좌석 ID"
+        bigint schedule_id FK "회차 ID"
+        bigint seat_grade_id FK "좌석 등급 ID"
+        varchar(20) section "구역"
+        varchar(10) seat_row "열"
+        int seat_number "좌석 번호"
+        varchar(20) status "좌석 상태 (AVAILABLE, RESERVED)"
+        datetime created_at "생성일시"
+        datetime updated_at "수정일시"
+    }
+    RESERVATION {
+        bigint id PK "예매 ID"
+        varchar(64) reservation_no UK "예매번호 (외부 노출용)"
+        bigint member_id FK "회원 ID"
+        bigint schedule_id FK "회차 ID"
+        varchar(20) status "예매 상태 (CONFIRMED, CANCELLED)"
+        int total_price "총 결제 금액"
+        datetime confirmed_at "예매 확정 일시"
+        datetime cancelled_at "예매 취소 일시"
+        datetime created_at "생성일시"
+        datetime updated_at "수정일시"
+    }
+    RESERVATION_SEAT {
+        bigint id PK "예매 좌석 ID"
+        bigint reservation_id FK "예매 ID"
+        bigint schedule_seat_id FK "회차별 좌석 ID"
+        int price "예매 당시 가격"
+        datetime created_at "생성일시"
+        datetime updated_at "수정일시"
+    }
+```
+
+### 설계 포인트
+
+1. **좌석의 현재 상태와 예매 이력 분리**
+   - `schedule_seat.status`: 지금 이 좌석이 비어 있는지 (현재 상태)
+   - `reservation_seat`: 누가 언제 예매했는지 (이력). 취소해도 기록은 남고 좌석만 `AVAILABLE`로 돌아갑니다.
+2. **예매 당시 가격 스냅샷:** `reservation_seat.price`. 등급 가격이 바뀌어도 기존 예매 금액은 유지됩니다. 4개월차 결제·환불에서 필요합니다.
+3. **내부 ID와 외부 예매번호 분리:** API에는 auto increment `id` 대신 `reservation_no`를 노출합니다. 판매량 추정이나 다른 사람의 예매를 순서대로 조회하는 시도를 막고, 4개월차에 PG 주문번호(orderId)로 그대로 사용합니다. (→ ADR-007)
+4. **상태값은 VARCHAR + `@Enumerated(EnumType.STRING)`:** MySQL ENUM 대신 사용해서 `PENDING`, `EXPIRED` 같은 상태를 DDL 변경 없이 추가합니다.
+5. **`confirmed_at`:** MVP에서는 `created_at`과 같은 값이지만, 4개월차에 `PENDING`이 생기면 "결제가 끝나 확정된 시각"을 뜻하게 됩니다.
+6. **공통 `BaseTimeEntity`:** 모든 테이블에 `created_at`, `updated_at`을 둡니다. 2개월차에 좌석 상태가 언제 바뀌었는지 추적하는 데 사용합니다.
+7. **VARCHAR 길이는 명시합니다:** 상태값은 `VARCHAR(20)`으로 두고 JPA에서도 `@Column(length = 20)`을 함께 지정합니다(기본값 255). 비밀번호는 BCrypt 60자에 `{bcrypt}` 접두사와 알고리즘 변경 여유를 고려해 100자, 예매번호는 PG 주문번호 최대 길이(64자)에 맞춥니다. 문자셋은 `utf8mb4`입니다.
+8. **`row` 대신 `seat_row`:** `ROW`는 MySQL 8 예약어입니다.
+9. **서비스에서 검증할 정합성:** `schedule_seat.seat_grade_id`는 같은 공연의 등급이어야 하지만 DB 제약으로는 막을 수 없습니다. 좌석 생성 서비스에서 검증하고 테스트로 보장합니다.
+
+### 제약 조건과 인덱스
+
+| 테이블 | 종류 | 컬럼 | 이유 |
+|---|---|---|---|
+| member | UNIQUE | email | 이메일 중복 가입 방지 |
+| seat_grade | UNIQUE | (performance_id, name) | 한 공연에 같은 등급 중복 방지 |
+| schedule | UNIQUE | (performance_id, start_at) | 같은 시간 회차 중복 방지 |
+| schedule_seat | UNIQUE | (schedule_id, section, seat_row, seat_number) | 한 회차에 같은 좌석 중복 생성 방지 |
+| schedule_seat | INDEX | (schedule_id, status) | 좌석 배치도·잔여석 조회 |
+| reservation | UNIQUE | reservation_no | 예매번호 중복 방지, 예매번호로 조회 |
+| reservation | INDEX | (member_id, created_at) | 내 예매 목록 (최신순) |
+| reservation | INDEX | (schedule_id, member_id, status) | P3: 회차별 1인당 `CONFIRMED` 좌석 수 확인 |
+| reservation_seat | UNIQUE | (reservation_id, schedule_seat_id) | 예매 하나에 같은 좌석이 두 번 들어가는 것 방지 |
+| 전체 | FK | 연관관계 컬럼 | MVP에서는 DB FK 제약 사용 (→ ADR-003) |
+
+> ⚠️ **일부러 넣지 않은 제약:** `reservation_seat.schedule_seat_id` 단독 UNIQUE는 걸지 않습니다. 걸면 2개월차에 다른 사용자 간 중복 예매를 재현할 수 없고, 취소 후 재예매도 막힙니다. "DB 제약으로 막는 방법"은 2개월차에 락 방식들과 함께 비교할 후보입니다.
+> `(reservation_id, schedule_seat_id)` UNIQUE는 예매 하나 안에서만 적용되므로 이 재현에 영향을 주지 않습니다.
+
+> 잔여석 수는 별도 컬럼 없이 `schedule_seat`의 COUNT로 계산합니다. (→ ADR-004)
+
+### 나중에 추가할 컬럼과 테이블 (의도적으로 미룸)
+
+| 시점 | 추가 대상 | 용도 |
+|---|---|---|
+| 2개월차 | `schedule_seat.version` | 낙관적 락 |
+| 2개월차 | 리프레시 토큰 (Redis) | 로그인 유지 (→ ADR-005) |
+| 4개월차 | `PENDING`·`EXPIRED` 상태, 좌석 점유 만료 일시 | 결제 대기 중 좌석 임시 점유 |
+| 4개월차 | 결제 테이블 | 결제 상태 머신, 멱등성 키 |
+| 5개월차 | 아웃박스 테이블 | 트랜잭셔널 아웃박스 |
+
+필요해지는 시점에 마이그레이션으로 추가하고, 그 이유를 ADR에 남깁니다.
+
+---
+
+## 9. API 명세
+
+> 작성 예정 (Swagger / OpenAPI로 공개)
+
+## 10. 실행 방법
+
+> 작성 예정
+
+## 11. 성능 측정 기록
+
+> 2개월차부터 단계별 측정 결과를 기록합니다.
+
+| 단계 | 시나리오 | TPS | p95 | 중복 예매 | 비고 |
+|---|---|---|---|---|---|
+| v1 (락 없음) | | | | | |
+
+## 12. 트러블슈팅
+
+> 겪을 때마다 바로 기록합니다.
+
+---
+
+## 13. ADR (아키텍처 결정 기록)
+
+### ADR-000. 모놀리식으로 처음부터 다시 시작한다
+- **상황:** 이전에 MSA(Kafka, Saga, Redisson, K8s) 기반 티켓 예매 프로젝트를 만든 경험이 있다.
+- **결정:** 이번에는 모놀리식 MVP로 시작해서, 측정으로 확인된 문제가 생길 때만 구조를 바꾼다.
+- **이유:** 처음부터 MSA로 만들면 "왜 그 구조가 필요한지"를 수치로 보여줄 수 없다. 진화 과정과 개선 전후 수치를 남기는 것이 목적이다.
+
+### ADR-001. 좌석은 회차 단위로 관리한다
+- **결정:** 좌석을 `schedule_seat`(회차별 좌석)로 두고, 회차를 만들 때 좌석을 함께 생성한다. 공연장(Venue)은 별도 도메인으로 분리하지 않는다.
+- **이유:** 같은 좌석이라도 회차마다 판매 상태가 다르다. 공연장 재사용은 필요해질 때 분리한다.
+
+### ADR-002. MVP에서는 락 없이 예매를 구현한다
+- **결정:** 동시성 제어 없이 구현하고, 2개월차에 테스트로 중복 예매를 재현한 뒤 해결 방식을 비교한다.
+- **이유:** 문제를 직접 재현하고 측정해야 해결 방식별 차이를 수치로 설명할 수 있다.
+
+### ADR-003. MVP에서는 DB FK 제약을 건다
+- **결정:** 연관관계 컬럼에 FK 제약을 건다.
+- **이유:** 초기에는 DB 차원의 정합성 보장이 더 중요하다. 5개월차에 서비스를 분리할 때 제거 여부를 다시 결정하고 기록한다.
+
+### ADR-004. 잔여석 수 컬럼을 미리 두지 않는다
+- **결정:** 잔여석은 `schedule_seat`에서 COUNT로 계산한다.
+- **이유:** 느린지 아직 모른다. 3개월차에 측정한 뒤 필요하면 캐싱이나 카운터 컬럼으로 개선한다.
+
+### ADR-005. MVP에서는 Access Token만 사용한다
+- **결정:** JWT Access Token만 발급하고, 리프레시 토큰은 Redis를 도입하는 2개월차에 Redis에 저장하는 방식으로 추가한다.
+- **이유:** MVP 범위를 줄이고, 토큰 저장소를 DB 테이블로 만들었다가 다시 옮기는 일을 피한다.
+
+### ADR-006. 시간 기준을 Asia/Seoul로 통일한다
+- **결정:** JVM(`TZ`), MySQL(`time_zone`), JDBC URL(`serverTimezone`)을 모두 `Asia/Seoul`로 설정한다.
+- **이유:** 국내 서비스이고, 예매 오픈·마감·취소 기한처럼 시간을 비교하는 정책이 많다. EC2·RDS의 기본값이 UTC라서 설정을 명시하지 않으면 9시간 차이 버그가 생기기 쉽다.
+
+### ADR-007. 외부에는 예매번호를 노출한다
+- **결정:** `reservation`에 `reservation_no`를 두고, API에서는 `id` 대신 이 값을 사용한다.
+- **이유:** 순차 ID가 노출되면 판매량을 추정하거나 남의 예매를 순서대로 조회하려는 시도가 쉬워진다. 4개월차에 PG 주문번호로도 사용한다.
+
+---
+
+## 14. 진행 현황
+
+- [x] 1주차: 요구사항 정의
+- [x] 1주차: ERD 설계
+- [ ] 1주차: GitHub 저장소·브랜치 전략·커밋 컨벤션 ← **다음 작업**
+- [ ] 2주차: REST API 명세
