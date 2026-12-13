@@ -515,8 +515,8 @@ R1 응답에 `venueName`, `cancelledAt`, `cancellable`을 더한 형태입니다
 | venueName | 1~100자 |
 | startDate, endDate | startDate ≤ endDate |
 | runningMinutes | 1 이상 |
-| bookingOpenAt | startDate 이전 |
-| seatGrades | 1개 이상, 등급 이름 중복 불가, price 0 이상 |
+| bookingOpenAt | startDate 00:00 이전 (같은 시각 허용) |
+| seatGrades | 1~20개, name 1~20자·중복 불가(대소문자 무시), price 0 이상 |
 
 **Response** `201 Created` · `Location: /api/v1/performances/10`
 P2(공연 상세) 응답과 같은 형식. 등록 직후 상태는 `READY`입니다.
@@ -562,7 +562,10 @@ P2(공연 상세) 응답과 같은 형식. 등록 직후 상태는 `READY`입니
 - 좌석을 하나씩 보내지 않고 **열 단위 범위**로 받습니다. 1,000석을 등록할 때 요청이 너무 커지지 않게 하기 위해서입니다.
 - `gradeName`은 이 공연에 등록된 등급이어야 합니다. 다른 공연의 등급이 연결되지 않도록 서비스에서 검증합니다. (ERD 설계 포인트)
 - `startAt`은 공연 기간(startDate~endDate) 안이어야 합니다.
-- 같은 구역·열·번호가 겹치면 거절합니다.
+- 같은 구역·열·번호가 겹치면 거절합니다. 대소문자만 다른 값도 같은 좌석으로 봅니다.
+- 한 요청에서 만들 수 있는 좌석은 최대 10,000석, `seatLayout`은 1~1,000개입니다. `seatNumberFrom`은 1 이상이고 `seatNumberTo` 이하여야 합니다. (ADR-011)
+- 한 공연에 시작 일시가 같은 회차는 만들 수 없습니다.
+- 공개 상태와 관계없이 회차를 등록할 수 있습니다.
 - 좌석 1,000건 저장은 JPA `saveAll`로 시작하고, 느리면 JDBC batch insert로 바꾸면서 전후 수치를 기록합니다.
 
 **Response** `201 Created` · `Location: /api/v1/schedules/100/seats`
@@ -574,7 +577,7 @@ P2(공연 상세) 응답과 같은 형식. 등록 직후 상태는 `READY`입니
 }
 ```
 
-**Errors:** `PERFORMANCE_NOT_FOUND`(404), `SCHEDULE_OUT_OF_PERIOD`(400), `SEAT_GRADE_NOT_IN_PERFORMANCE`(400), `SEAT_DUPLICATED`(400)
+**Errors:** `PERFORMANCE_NOT_FOUND`(404), `SCHEDULE_OUT_OF_PERIOD`(400), `SEAT_GRADE_NOT_IN_PERFORMANCE`(400), `SEAT_DUPLICATED`(400), `SCHEDULE_DUPLICATED`(409), `INVALID_INPUT`(400), `AUTH_FORBIDDEN`(403)
 
 ---
 
@@ -592,6 +595,7 @@ P2(공연 상세) 응답과 같은 형식. 등록 직후 상태는 `READY`입니
 | `PERFORMANCE_NOT_OPEN` | 409 | 예매할 수 없는 공연입니다. | P9 |
 | `INVALID_STATUS_TRANSITION` | 409 | 변경할 수 없는 상태입니다. | M2 |
 | `SCHEDULE_NOT_FOUND` | 404 | 회차를 찾을 수 없습니다. | |
+| `SCHEDULE_DUPLICATED` | 409 | 같은 시작 일시의 회차가 이미 있습니다. | M3 |
 | `SCHEDULE_OUT_OF_PERIOD` | 400 | 회차 일시가 공연 기간을 벗어났습니다. | M3 |
 | `SEAT_GRADE_NOT_IN_PERFORMANCE` | 400 | 이 공연의 좌석 등급이 아닙니다. | M3 |
 | `SEAT_DUPLICATED` | 400 | 중복된 좌석이 있습니다. | M3 |
