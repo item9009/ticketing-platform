@@ -232,7 +232,7 @@ Spring 6부터 기본 지원하는 **RFC 9457 Problem Details** 형식을 따르
 | 파라미터 | 필수 | 설명 |
 |---|---|---|
 | status | X | `OPEN`, `CLOSED`. 생략하면 둘 다 |
-| page, size, sort | X | 공통 규칙. 기본 정렬 `bookingOpenAt,desc` |
+| page, size, sort | X | 공통 규칙. 기본 정렬 `bookingOpenAt,desc`. 정렬 가능한 필드는 `bookingOpenAt`, `startDate`, `title` (그 외는 400) |
 
 **Response** `200 OK`
 ```json
@@ -258,7 +258,8 @@ Spring 6부터 기본 지원하는 **RFC 9457 Problem Details** 형식을 따르
 ```
 
 - `READY`(준비 중) 공연은 목록에 나오지 않습니다. (P9)
-- `minPrice`: 좌석 등급 중 최저가. 목록 화면의 "99,000원~" 표시용입니다.
+- `status=READY`는 400 `INVALID_INPUT`입니다.
+- `minPrice`: 좌석 등급 중 최저가(등급이 없으면 `null`). 목록 화면의 "99,000원~" 표시용입니다.
 
 ---
 
@@ -338,7 +339,8 @@ Spring 6부터 기본 지원하는 **RFC 9457 Problem Details** 형식을 따르
 
 - 회차 하나의 좌석은 1,000석 정도라 페이지 없이 한 번에 반환합니다. 비기능 목표 **p95 ≤ 200ms**의 측정 대상이고, 오픈 시점에 가장 많이 호출되는 API입니다.
 - 좌석마다 등급 이름·가격을 반복하지 않고 `grades`를 따로 두어 응답 크기를 줄였습니다.
-- 정렬: `section`, `seatRow`, `seatNumber` 오름차순
+- 정렬: `section`, `seatRow`, `seatNumber` 오름차순. `seatRow`는 문자열 길이를 먼저 비교해 `2`가 `10`보다 앞에 옵니다.
+- `READY` 공연의 회차는 `SCHEDULE_NOT_FOUND`(404)입니다.
 
 **Errors:** `SCHEDULE_NOT_FOUND`(404)
 
