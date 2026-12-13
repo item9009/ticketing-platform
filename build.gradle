@@ -33,6 +33,12 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
 
+    // Security · JWT (jjwt는 BOM에 없어 버전을 명시합니다)
+    implementation 'org.springframework.boot:spring-boot-starter-security'
+    implementation 'io.jsonwebtoken:jjwt-api:0.13.0'
+    runtimeOnly 'io.jsonwebtoken:jjwt-impl:0.13.0'
+    runtimeOnly 'io.jsonwebtoken:jjwt-jackson:0.13.0'
+
     // Persistence
     implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
     implementation 'org.springframework.boot:spring-boot-starter-flyway'
@@ -45,18 +51,24 @@ dependencies {
 
     // Test (MySQL은 Testcontainers로 실제 컨테이너를 띄워 검증)
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test'
     testImplementation 'org.springframework.boot:spring-boot-testcontainers'
     testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
     testImplementation 'org.testcontainers:testcontainers-mysql'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
+// 개발용 JWT 키는 Gradle로 실행할 때만 넣습니다. jar로 배포하면 JWT_SECRET이 없을 때 시작에 실패합니다.
+def devJwtSecret = System.getenv('JWT_SECRET') ?: 'local-dev-only-jwt-secret-do-not-use-in-production'
+
 // ADR-006: JVM 시간대를 Asia/Seoul로 고정
 tasks.withType(Test).configureEach {
     useJUnitPlatform()
+    environment 'JWT_SECRET', devJwtSecret
     systemProperty 'user.timezone', 'Asia/Seoul'
 }
 
 tasks.named('bootRun') {
+    environment 'JWT_SECRET', devJwtSecret
     systemProperty 'user.timezone', 'Asia/Seoul'
 }

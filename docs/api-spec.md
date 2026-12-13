@@ -160,7 +160,7 @@ Spring 6부터 기본 지원하는 **RFC 9457 Problem Details** 형식을 따르
 | 필드 | 타입 | 필수 | 검증 |
 |---|---|---|---|
 | email | string | O | 이메일 형식, 최대 255자 |
-| password | string | O | 8~20자, 영문·숫자·특수문자 각 1개 이상 |
+| password | string | O | 8~20자, 영문·숫자·특수문자 각 1개 이상. 공백·한글 등 ASCII 밖의 문자 불가 |
 | name | string | O | 1~50자 |
 
 **Response** `201 Created` · `Location: /api/v1/members/me`
@@ -172,7 +172,7 @@ Spring 6부터 기본 지원하는 **RFC 9457 Problem Details** 형식을 따르
 }
 ```
 
-- 가입한 회원의 권한은 항상 `USER`. ADMIN은 API로 만들 수 없고 초기 데이터(Flyway)로 넣습니다.
+- 가입한 회원의 권한은 항상 `USER`. ADMIN은 API로 만들 수 없고, 환경 변수 `ADMIN_EMAIL`·`ADMIN_PASSWORD`가 있으면 시작할 때 생성합니다. (ADR-009)
 - 비밀번호는 BCrypt로 해시해서 저장합니다.
 
 **Errors:** `INVALID_INPUT`(400), `MEMBER_EMAIL_DUPLICATED`(409)

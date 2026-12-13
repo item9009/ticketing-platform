@@ -60,7 +60,7 @@
 
 ## 5. MVP 기능 (1개월차)
 
-- [ ] 회원가입, 로그인 (JWT Access Token)
+- [x] 회원가입, 로그인 (JWT Access Token)
 - [ ] 공연 목록·상세, 회차 목록 조회 (공개 상태인 공연만)
 - [ ] 회차별 좌석 배치도와 잔여석 조회
 - [ ] 좌석 선택 후 예매
@@ -248,6 +248,13 @@ docker compose up -d
 curl http://localhost:8080/actuator/health   # {"status":"UP"}
 ```
 
+**환경 변수 (로컬에서 `gradlew`로 실행하면 없어도 됩니다)**
+
+| 이름 | 용도 |
+|---|---|
+| `JWT_SECRET` | 토큰 서명 키 (32바이트 이상). 없으면 시작에 실패합니다. `gradlew bootRun`·`test`는 개발용 키를 넣어 주고, IDE나 jar로 실행할 때는 직접 지정합니다 |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | 지정하면 시작 시 ADMIN 계정 생성 (ADR-009) |
+
 **테스트:** `./gradlew test` (Testcontainers가 MySQL 컨테이너를 띄우므로 Docker가 켜져 있어야 합니다)
 
 **DB 접속 정보 (로컬):** `localhost:3306` / DB `ticketing` / 계정 `ticketing` · `ticketing`
@@ -306,6 +313,11 @@ curl http://localhost:8080/actuator/health   # {"status":"UP"}
 - **결정:** 테이블은 `db/migration`의 Flyway 스크립트로 만들고, `spring.jpa.hibernate.ddl-auto=validate`로 엔티티와 테이블이 맞는지만 검사한다. 테스트는 H2 대신 Testcontainers로 실제 MySQL에서 실행한다.
 - **이유:** `ddl-auto`에 맡기면 VARCHAR 길이·인덱스·제약이 코드에 남지 않고, 운영 DB에 그대로 쓸 수 없다. 2개월차 `version` 컬럼, 4개월차 결제 테이블처럼 스키마가 바뀌는 과정이 `V2__...sql` 파일로 그대로 기록되는 것이 이 프로젝트의 목적과도 맞는다. H2는 MySQL 문법·락 동작이 달라 2개월차 동시성 테스트를 신뢰할 수 없다.
 
+### ADR-009. ADMIN 계정은 환경 변수로 시작 시 생성한다
+- **상황:** ADMIN은 API로 만들 수 없어 초기 계정이 필요하다. 처음 명세는 Flyway로 넣는 방식이었다.
+- **결정:** `ADMIN_EMAIL`, `ADMIN_PASSWORD`가 있을 때만, 그 이메일의 회원이 없으면 시작 시 생성한다. 이미 있는 회원의 권한은 바꾸지 않는다.
+- **이유:** 공개 저장소의 마이그레이션에 비밀번호 해시를 남기지 않고, 환경마다 다른 계정을 쓸 수 있다.
+
 ---
 
 ## 14. 진행 현황
@@ -315,4 +327,4 @@ curl http://localhost:8080/actuator/health   # {"status":"UP"}
 - [x] 1주차: GitHub 저장소·브랜치 전략·커밋 컨벤션
 - [x] 2주차: REST API 명세
 - [x] 2주차: Spring Boot 프로젝트 세팅 (JPA·MySQL·Docker Compose·Flyway)
-- [ ] 2주차: 회원가입·로그인 (Spring Security·JWT) ← **다음 작업**
+- [x] 2주차: 회원가입·로그인 (Spring Security·JWT)
