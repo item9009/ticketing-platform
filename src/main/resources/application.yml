@@ -21,6 +21,11 @@ spring:
         jdbc:
           time_zone: Asia/Seoul
 
+  data:
+    web:
+      pageable:
+        max-page-size: 100 # api-spec 1.6
+
   flyway:
     locations: classpath:db/migration
 
