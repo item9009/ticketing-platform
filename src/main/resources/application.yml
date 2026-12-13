@@ -24,6 +24,16 @@ spring:
   flyway:
     locations: classpath:db/migration
 
+app:
+  jwt:
+    # 32바이트 이상이 없으면 시작에 실패합니다. 로컬의 gradlew bootRun·test는 build.gradle이 개발용 키를 넣습니다.
+    secret: ${JWT_SECRET:}
+    access-token-ttl: 1h
+  # 둘 다 지정하면 시작할 때 ADMIN 계정이 없으면 만듭니다. (ADR-009)
+  admin:
+    email: ${ADMIN_EMAIL:}
+    password: ${ADMIN_PASSWORD:}
+
 management:
   endpoints:
     web:
