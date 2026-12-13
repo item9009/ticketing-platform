@@ -4,6 +4,8 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 import io.github.item9009.ticketing.global.entity.BaseTimeEntity;
+import io.github.item9009.ticketing.global.error.BusinessException;
+import io.github.item9009.ticketing.global.error.ErrorCode;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -60,6 +62,22 @@ public class Performance extends BaseTimeEntity {
         this.runningMinutes = runningMinutes;
         this.bookingOpenAt = bookingOpenAt;
         this.status = PerformanceStatus.READY;
+    }
+
+    /** 상태는 READY → OPEN → CLOSED 순서로만 바뀝니다. (api-spec M2) */
+    public void changeStatus(PerformanceStatus next) {
+        boolean allowed = (status == PerformanceStatus.READY && next == PerformanceStatus.OPEN)
+                || (status == PerformanceStatus.OPEN && next == PerformanceStatus.CLOSED);
+        if (!allowed) {
+            throw new BusinessException(ErrorCode.INVALID_STATUS_TRANSITION);
+        }
+        this.status = next;
+    }
+
+    /** 회차 시작 일시가 공연 기간 안인지 확인합니다. */
+    public boolean isInPeriod(LocalDateTime startAt) {
+        LocalDate date = startAt.toLocalDate();
+        return !date.isBefore(startDate) && !date.isAfter(endDate);
     }
 
     /** P9: READY 공연은 사용자에게 보이지 않습니다. */
