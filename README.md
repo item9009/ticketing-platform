@@ -36,7 +36,7 @@
 
 ### v1 구조 (1개월차 모놀리식 MVP)
 
-이후 단계에서 구조를 바꿀 때 비교할 기준입니다. 노드별 근거 소스는 각 다이어그램의 인터랙티브 HTML에서 확인할 수 있습니다 (내려받아 브라우저로 열기).
+이후 단계에서 구조를 바꿀 때 비교할 기준입니다. 노드별 근거 소스는 각 다이어그램의 인터랙티브 HTML에서 확인할 수 있습니다 (내려받아 브라우저로 열기). 버전별 그림과 바뀐 이유는 [docs/architecture/README.md](docs/architecture/README.md)에 모읍니다.
 
 ![1개월차 아키텍처](docs/architecture/v1-monolith/architecture.svg)
 
@@ -44,10 +44,15 @@
 
 ![예매 생성 R1 시퀀스](docs/architecture/v1-monolith/reservation-r1-sequence.svg)
 
+배포 구성(#11, ADR-012). EC2 한 대에 app과 MySQL 컨테이너를 함께 띄우고, 배포는 서버에서 직접 pull·빌드합니다. 2개월차 측정은 이 구성에서 시작합니다.
+
+![v1 배포 구조](docs/architecture/v1-monolith/deployment.svg)
+
 | 다이어그램 | 이미지 | 인터랙티브 |
 |---|---|---|
 | 아키텍처 | [architecture.svg](docs/architecture/v1-monolith/architecture.svg) | [architecture.html](docs/architecture/v1-monolith/architecture.html) |
 | 예매 생성 (R1) 시퀀스 | [reservation-r1-sequence.svg](docs/architecture/v1-monolith/reservation-r1-sequence.svg) | [reservation-r1-sequence.html](docs/architecture/v1-monolith/reservation-r1-sequence.html) |
+| 배포 | [deployment.svg](docs/architecture/v1-monolith/deployment.svg) | [deployment.html](docs/architecture/v1-monolith/deployment.html) |
 | ERD (V1 스키마) | [erd.svg](docs/architecture/v1-monolith/erd.svg) | [erd.html](docs/architecture/v1-monolith/erd.html) |
 
 ---
@@ -307,7 +312,7 @@ cp .env.example .env   # 값 변경
 docker compose -f compose.prod.yaml up -d --build
 ```
 
-EC2 생성부터 재배포·백업까지의 절차는 [docs/deploy.md](docs/deploy.md), 구성을 고른 이유는 ADR-012에 있습니다.
+EC2 생성부터 재배포·백업까지의 절차는 [docs/deploy.md](docs/deploy.md), 구성을 고른 이유는 ADR-012에 있습니다. 구성도: [deployment.svg](docs/architecture/v1-monolith/deployment.svg)
 
 **배포:** AWS 시드니 리전 EC2에서 운영합니다. 크레딧을 아끼려고 쓰지 않는 기간에는 서버를 중지하고 다시 시작하면 IP가 바뀌어, 주소는 문서에 고정해 두지 않습니다.
 
