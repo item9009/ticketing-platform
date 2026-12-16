@@ -33,6 +33,14 @@ public interface ScheduleSeatRepository extends JpaRepository<ScheduleSeat, Long
             """)
     List<ScheduleSeatsResponse.Seat> findSeats(Long scheduleId);
 
+    /** 예매할 좌석을 등급(가격)과 함께 읽습니다. 다른 회차의 좌석은 결과에서 빠집니다. 락은 걸지 않습니다. (ADR-002) */
+    @Query("""
+            select s from ScheduleSeat s join fetch s.seatGrade
+            where s.schedule.id = :scheduleId and s.id in :ids
+            order by s.section, length(s.seatRow), s.seatRow, s.seatNumber
+            """)
+    List<ScheduleSeat> findWithGradeByScheduleIdAndIdIn(Long scheduleId, Collection<Long> ids);
+
     interface SeatCount {
         Long getScheduleId();
 

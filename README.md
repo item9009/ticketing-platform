@@ -340,3 +340,4 @@ curl http://localhost:8080/actuator/health   # {"status":"UP"}
 - [x] 2주차: 회원가입·로그인 (Spring Security·JWT)
 - [x] 공연·회차·좌석 조회 API
 - [x] 관리자 공연·회차 등록 API
+- [x] 예매 생성·취소 API (락 없이 기본 구현)

@@ -1,0 +1,147 @@
+package io.github.item9009.ticketing.reservation.service;
+
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import io.github.item9009.ticketing.global.error.BusinessException;
+import io.github.item9009.ticketing.global.error.ErrorCode;
+import io.github.item9009.ticketing.global.util.PageResponse;
+import io.github.item9009.ticketing.member.repository.MemberRepository;
+import io.github.item9009.ticketing.performance.domain.Schedule;
+import io.github.item9009.ticketing.performance.domain.ScheduleSeat;
+import io.github.item9009.ticketing.performance.repository.ScheduleRepository;
+import io.github.item9009.ticketing.performance.repository.ScheduleSeatRepository;
+import io.github.item9009.ticketing.reservation.domain.Reservation;
+import io.github.item9009.ticketing.reservation.domain.ReservationSeat;
+import io.github.item9009.ticketing.reservation.domain.ReservationStatus;
+import io.github.item9009.ticketing.reservation.dto.ReservationDetailResponse;
+import io.github.item9009.ticketing.reservation.dto.ReservationRequest;
+import io.github.item9009.ticketing.reservation.dto.ReservationResponse;
+import io.github.item9009.ticketing.reservation.dto.ReservationSummaryResponse;
+import io.github.item9009.ticketing.reservation.repository.ReservationRepository;
+import io.github.item9009.ticketing.reservation.repository.ReservationSeatRepository;
+import io.github.item9009.ticketing.reservation.repository.ReservationSeatRepository.SeatCount;
+import lombok.RequiredArgsConstructor;
+
+@Service
+@RequiredArgsConstructor
+@Transactional(readOnly = true)
+public class ReservationService {
+
+    private static final int MAX_RESERVATION_NO_ATTEMPTS = 5;
+
+    private final ReservationRepository reservationRepository;
+    private final ReservationSeatRepository reservationSeatRepository;
+    private final ScheduleRepository scheduleRepository;
+    private final ScheduleSeatRepository scheduleSeatRepository;
+    private final MemberRepository memberRepository;
+    private final ReservationNoGenerator reservationNoGenerator;
+    private final Clock clock;
+
+    /**
+     * 검증 순서는 api-spec R1을 따릅니다 (싼 검증부터).
+     * MVP는 락 없이 구현합니다 (ADR-002). 좌석 상태 확인(8)과 변경(9) 사이에 다른 요청이 끼어들면
+     * 같은 좌석이 두 번 예매될 수 있고, 2개월차에 이 문제를 재현·해결합니다.
+     */
+    @Transactional
+    public ReservationResponse reserve(Long memberId, ReservationRequest request) {
+        List<Long> seatIds = request.scheduleSeatIds();
+        // 1. P2 (빈 목록·중복은 Bean Validation이 이미 거절)
+        if (seatIds.size() > Reservation.MAX_SEATS) {
+            throw new BusinessException(ErrorCode.RESERVATION_SEAT_COUNT_EXCEEDED);
+        }
+        // 2. 회차 존재. READY 공연(P9)의 회차는 노출하지 않으므로 없는 것으로 봅니다.
+        Schedule schedule = scheduleRepository.findWithPerformanceById(request.scheduleId())
+                .filter(found -> found.getPerformance().isVisible())
+                .orElseThrow(() -> new BusinessException(ErrorCode.SCHEDULE_NOT_FOUND));
+        // 3~5. P9 OPEN, P4 오픈 이후, P8 마감 전
+        LocalDateTime now = LocalDateTime.now(clock);
+        schedule.validateBookable(now);
+        // 6. 좌석이 모두 이 회차 소속 (다른 회차·없는 좌석은 조회 결과에서 빠짐)
+        List<ScheduleSeat> seats = scheduleSeatRepository.findWithGradeByScheduleIdAndIdIn(schedule.getId(), seatIds);
+        if (seats.size() != seatIds.size()) {
+            throw new BusinessException(ErrorCode.SEAT_NOT_IN_SCHEDULE);
+        }
+        // 7. P3 회차당 누적 4석
+        long alreadyReserved = reservationSeatRepository.countConfirmedSeats(schedule.getId(), memberId);
+        if (alreadyReserved + seatIds.size() > Reservation.MAX_SEATS) {
+            throw new BusinessException(ErrorCode.RESERVATION_MEMBER_LIMIT_EXCEEDED);
+        }
+        // 8. P7 좌석이 모두 AVAILABLE
+        if (!seats.stream().allMatch(ScheduleSeat::isAvailable)) {
+            throw new BusinessException(ErrorCode.SEAT_ALREADY_RESERVED);
+        }
+        // 9. 좌석 상태 변경과 예매 저장을 같은 트랜잭션에서
+        seats.forEach(ScheduleSeat::reserve);
+        int totalPrice = seats.stream().mapToInt(seat -> seat.getSeatGrade().getPrice()).sum();
+        Reservation reservation = reservationRepository.save(Reservation.confirm(
+                newReservationNo(schedule.getStartAt().toLocalDate()),
+                memberRepository.getReferenceById(memberId), schedule, totalPrice, now));
+        List<ReservationSeat> reservationSeats = reservationSeatRepository.saveAll(
+                seats.stream().map(seat -> ReservationSeat.of(reservation, seat)).toList());
+        return ReservationResponse.of(reservation, reservationSeats);
+    }
+
+    public PageResponse<ReservationSummaryResponse> getMyReservations(
+            Long memberId, ReservationStatus status, Pageable pageable) {
+        if (pageable.getOffset() > Integer.MAX_VALUE) {
+            throw new BusinessException(ErrorCode.INVALID_INPUT);
+        }
+        // 정렬은 예매일시 최신순 고정 (api-spec R2). 같은 시각이면 id로 순서를 고정합니다.
+        Pageable latestFirst = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
+                Sort.by(Sort.Direction.DESC, "createdAt", "id"));
+        Page<Reservation> page = reservationRepository.findPageByMember(memberId, status, latestFirst);
+        Map<Long, Long> seatCounts = reservationSeatRepository
+                .countByReservationIds(page.map(Reservation::getId).getContent()).stream()
+                .collect(Collectors.toMap(SeatCount::getReservationId, SeatCount::getSeatCount));
+        LocalDateTime now = LocalDateTime.now(clock);
+
+        return PageResponse.of(page, page.getContent().stream()
+                .map(r -> ReservationSummaryResponse.of(r, seatCounts.getOrDefault(r.getId(), 0L), now))
+                .toList());
+    }
+
+    public ReservationDetailResponse getReservation(Long memberId, String reservationNo) {
+        Reservation reservation = findOwned(memberId, reservationNo);
+        return ReservationDetailResponse.of(reservation,
+                reservationSeatRepository.findWithSeatByReservationId(reservation.getId()), LocalDateTime.now(clock));
+    }
+
+    /** 예매 상태 변경과 좌석 복구를 같은 트랜잭션에서 처리합니다. (api-spec R4) */
+    @Transactional
+    public ReservationDetailResponse cancel(Long memberId, String reservationNo) {
+        Reservation reservation = findOwned(memberId, reservationNo);
+        LocalDateTime now = LocalDateTime.now(clock);
+        reservation.cancel(now);
+        List<ReservationSeat> seats = reservationSeatRepository.findWithSeatByReservationId(reservation.getId());
+        seats.forEach(seat -> seat.getScheduleSeat().release());
+        return ReservationDetailResponse.of(reservation, seats, now);
+    }
+
+    private Reservation findOwned(Long memberId, String reservationNo) {
+        return reservationRepository.findOwned(reservationNo, memberId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.RESERVATION_NOT_FOUND));
+    }
+
+    /** UNIQUE 충돌 시 다시 만듭니다. 32^6(약 10억) 가지라 실제로 재시도할 일은 드뭅니다. */
+    private String newReservationNo(LocalDate scheduleDate) {
+        for (int attempt = 0; attempt < MAX_RESERVATION_NO_ATTEMPTS; attempt++) {
+            String reservationNo = reservationNoGenerator.generate(scheduleDate);
+            if (!reservationRepository.existsByReservationNo(reservationNo)) {
+                return reservationNo;
+            }
+        }
+        throw new IllegalStateException("예매번호를 만들지 못했습니다.");
+    }
+}
