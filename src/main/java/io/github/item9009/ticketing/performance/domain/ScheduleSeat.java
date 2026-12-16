@@ -1,6 +1,8 @@
 package io.github.item9009.ticketing.performance.domain;
 
 import io.github.item9009.ticketing.global.entity.BaseTimeEntity;
+import io.github.item9009.ticketing.global.error.BusinessException;
+import io.github.item9009.ticketing.global.error.ErrorCode;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -58,5 +60,25 @@ public class ScheduleSeat extends BaseTimeEntity {
 
     public static ScheduleSeat of(Schedule schedule, SeatGrade seatGrade, String section, String seatRow, int seatNumber) {
         return new ScheduleSeat(schedule, seatGrade, section, seatRow, seatNumber);
+    }
+
+    public boolean isAvailable() {
+        return status == SeatStatus.AVAILABLE;
+    }
+
+    /**
+     * 좌석을 예매 상태로 바꿉니다. 이 검사는 메모리에 읽어 온 상태만 보므로 동시 요청은 막지 못합니다.
+     * MVP는 일부러 락을 걸지 않습니다. (ADR-002, 2개월차에 재현·해결)
+     */
+    public void reserve() {
+        if (!isAvailable()) {
+            throw new BusinessException(ErrorCode.SEAT_ALREADY_RESERVED);
+        }
+        this.status = SeatStatus.RESERVED;
+    }
+
+    /** 예매 취소로 좌석을 되돌립니다. */
+    public void release() {
+        this.status = SeatStatus.AVAILABLE;
     }
 }
