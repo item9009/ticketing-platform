@@ -384,8 +384,8 @@ Spring 6부터 기본 지원하는 **RFC 9457 Problem Details** 형식을 따르
 | 순서 | 검증 | 실패 시 |
 |---|---|---|
 | 1 | 좌석 수 1~4개, 중복 ID 없음 (P2) | `INVALID_INPUT` 400 / `RESERVATION_SEAT_COUNT_EXCEEDED` 400 |
-| 2 | 회차 존재 | `SCHEDULE_NOT_FOUND` 404 |
-| 3 | 공연이 `OPEN` (P9) | `PERFORMANCE_NOT_OPEN` 409 |
+| 2 | 회차 존재 (`READY` 공연의 회차는 노출하지 않으므로 없는 것으로 봄, P9) | `SCHEDULE_NOT_FOUND` 404 |
+| 3 | 공연이 `OPEN` (P9). 여기서 걸리는 것은 `CLOSED` 공연 | `PERFORMANCE_NOT_OPEN` 409 |
 | 4 | 현재 시각 ≥ `booking_open_at` (P4) | `BOOKING_NOT_OPENED` 409 |
 | 5 | 현재 시각 < 회차 시작 1시간 전 (P8) | `BOOKING_CLOSED` 409 |
 | 6 | 좌석이 모두 이 회차 소속 | `SEAT_NOT_IN_SCHEDULE` 400 |
