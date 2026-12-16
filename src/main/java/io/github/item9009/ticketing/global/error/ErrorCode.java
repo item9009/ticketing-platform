@@ -15,6 +15,9 @@ public enum ErrorCode {
     AUTH_UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "로그인이 필요합니다."),
     AUTH_INVALID_CREDENTIALS(HttpStatus.UNAUTHORIZED, "이메일 또는 비밀번호가 올바르지 않습니다."),
     AUTH_FORBIDDEN(HttpStatus.FORBIDDEN, "접근 권한이 없습니다."),
+    API_NOT_FOUND(HttpStatus.NOT_FOUND, "요청한 API를 찾을 수 없습니다."),
+    METHOD_NOT_ALLOWED(HttpStatus.METHOD_NOT_ALLOWED, "지원하지 않는 HTTP 메서드입니다."),
+    UNSUPPORTED_MEDIA_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "지원하지 않는 Content-Type입니다."),
     MEMBER_EMAIL_DUPLICATED(HttpStatus.CONFLICT, "이미 가입된 이메일입니다."),
     PERFORMANCE_NOT_FOUND(HttpStatus.NOT_FOUND, "공연을 찾을 수 없습니다."),
     SCHEDULE_NOT_FOUND(HttpStatus.NOT_FOUND, "회차를 찾을 수 없습니다."),
@@ -36,4 +39,19 @@ public enum ErrorCode {
 
     private final HttpStatus status;
     private final String message;
+
+    /**
+     * 우리 코드가 아니라 Spring MVC나 서블릿 컨테이너가 정한 상태 코드에 맞는 에러 코드.
+     * 따로 정하지 않은 4xx는 INVALID_INPUT, 5xx는 INTERNAL_ERROR로 응답합니다.
+     */
+    public static ErrorCode fromStatus(int status) {
+        return switch (status) {
+            case 401 -> AUTH_UNAUTHORIZED;
+            case 403 -> AUTH_FORBIDDEN;
+            case 404 -> API_NOT_FOUND;
+            case 405 -> METHOD_NOT_ALLOWED;
+            case 415 -> UNSUPPORTED_MEDIA_TYPE;
+            default -> status >= 400 && status < 500 ? INVALID_INPUT : INTERNAL_ERROR;
+        };
+    }
 }

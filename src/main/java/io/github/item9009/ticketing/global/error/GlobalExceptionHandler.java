@@ -1,17 +1,11 @@
 package io.github.item9009.ticketing.global.error;
 
-import java.net.URI;
-import java.time.Clock;
-import java.time.LocalDateTime;
-import java.time.temporal.ChronoUnit;
 import java.util.List;
 
-import org.springframework.beans.TypeMismatchException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
-import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -23,29 +17,37 @@ import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
-/** 에러 응답을 RFC 9457 Problem Details + code 형식으로 통일합니다. (api-spec 1.5) */
+/**
+ * 컨트롤러까지 온 요청의 에러 응답을 RFC 9457 Problem Details + code 형식으로 통일합니다. (api-spec 1.5)
+ * 컨트롤러에 닿기 전에 난 에러(필터, 방화벽 등)는 {@link ProblemErrorController}가 같은 형식으로 응답합니다.
+ */
 @Slf4j
 @RestControllerAdvice
 @RequiredArgsConstructor
 public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
-    private final Clock clock;
+    private final ProblemDetailFactory problemDetailFactory;
 
     @ExceptionHandler(BusinessException.class)
     ResponseEntity<ProblemDetail> handleBusiness(BusinessException e, HttpServletRequest request) {
-        return toResponse(e.getErrorCode(), request);
+        ErrorCode errorCode = e.getErrorCode();
+        return ResponseEntity.status(errorCode.getStatus())
+                .body(problemDetailFactory.create(errorCode, request.getRequestURI()));
     }
 
+    /** 예상하지 못한 예외. 내부 메시지는 로그에만 남기고 응답에는 넣지 않습니다. */
     @ExceptionHandler(Exception.class)
     ResponseEntity<ProblemDetail> handleUnexpected(Exception e, HttpServletRequest request) {
         log.error("처리하지 못한 예외", e);
-        return toResponse(ErrorCode.INTERNAL_ERROR, request);
+        return ResponseEntity.internalServerError()
+                .body(problemDetailFactory.create(ErrorCode.INTERNAL_ERROR, request.getRequestURI()));
     }
 
+    /** 입력 검증 실패는 필드별 오류를 함께 내려줍니다. */
     @Override
     protected ResponseEntity<Object> handleMethodArgumentNotValid(
             MethodArgumentNotValidException e, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
-        ProblemDetail problem = toProblem(ErrorCode.INVALID_INPUT, servletRequest(request));
+        ProblemDetail problem = problemDetailFactory.create(ErrorCode.INVALID_INPUT, requestUri(request));
         List<FieldReason> errors = e.getBindingResult().getFieldErrors().stream()
                 .map(error -> new FieldReason(error.getField(), error.getDefaultMessage()))
                 .toList();
@@ -53,34 +55,25 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return ResponseEntity.badRequest().body(problem);
     }
 
+    /**
+     * 그 밖에 Spring MVC가 처리하는 예외 (JSON 형식 오류, 타입 불일치, 없는 URL, 지원하지 않는 메서드 등).
+     * 상태 코드에 맞는 에러 코드로 바꾸고, Spring의 영문 메시지 대신 명세의 문장을 씁니다.
+     * Allow 같은 헤더는 그대로 둡니다.
+     */
     @Override
-    protected ResponseEntity<Object> handleHttpMessageNotReadable(
-            HttpMessageNotReadableException e, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
-        return ResponseEntity.badRequest().body(toProblem(ErrorCode.INVALID_INPUT, servletRequest(request)));
+    protected ResponseEntity<Object> handleExceptionInternal(
+            Exception e, Object body, HttpHeaders headers, HttpStatusCode statusCode, WebRequest request) {
+        ErrorCode errorCode = ErrorCode.fromStatus(statusCode.value());
+        if (errorCode.getStatus().is5xxServerError()) {
+            log.error("처리하지 못한 예외", e);
+        }
+        return ResponseEntity.status(errorCode.getStatus())
+                .headers(headers)
+                .body(problemDetailFactory.create(errorCode, requestUri(request)));
     }
 
-    /** 경로 변수나 파라미터의 타입이 틀린 경우 (예: performanceId에 문자) */
-    @Override
-    protected ResponseEntity<Object> handleTypeMismatch(
-            TypeMismatchException e, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
-        return ResponseEntity.badRequest().body(toProblem(ErrorCode.INVALID_INPUT, servletRequest(request)));
-    }
-
-    private ResponseEntity<ProblemDetail> toResponse(ErrorCode errorCode, HttpServletRequest request) {
-        return ResponseEntity.status(errorCode.getStatus()).body(toProblem(errorCode, request));
-    }
-
-    private HttpServletRequest servletRequest(WebRequest request) {
-        return ((ServletWebRequest) request).getRequest();
-    }
-
-    private ProblemDetail toProblem(ErrorCode errorCode, HttpServletRequest request) {
-        ProblemDetail problem = ProblemDetail.forStatusAndDetail(errorCode.getStatus(), errorCode.getMessage());
-        problem.setType(URI.create("about:blank"));
-        problem.setInstance(URI.create(request.getRequestURI()));
-        problem.setProperty("code", errorCode.name());
-        problem.setProperty("timestamp", LocalDateTime.now(clock).truncatedTo(ChronoUnit.MILLIS));
-        return problem;
+    private String requestUri(WebRequest request) {
+        return ((ServletWebRequest) request).getRequest().getRequestURI();
     }
 
     record FieldReason(String field, String reason) {
