@@ -97,11 +97,12 @@ io.github.item9009.ticketing
 
 ## 현재 진행 상황
 
-- 완료: #1~#10 (요구사항·ERD·API 명세·세팅·인증·조회·예매·예외 처리·CI), #11 배포
+- 완료: #1~#10 (요구사항·ERD·API 명세·세팅·인증·조회·예매·예외 처리·CI), #11 배포, #12 Swagger (`/swagger-ui.html`)
 - **배포 환경 (#11, ADR-012, `docs/deploy.md`)**
   - AWS 무료 플랜 (크레딧 $100, 2027-06-16까지). 새 가입 방식(Builder ID + 프로젝트) 계정이라 리전은 시드니(ap-southeast-2) 고정
   - EC2 `ticketing-prod` (t4g.small, Ubuntu 26.04 Arm)에 `compose.prod.yaml`로 앱 + MySQL. 비밀값은 서버의 `~/ticketing-platform/.env`에만 있다
   - 접속: `ssh -i ~/.ssh/ticketing-prod ubuntu@<퍼블릭 IP>` 또는 콘솔의 EC2 Instance Connect. 새 PC는 `docs/deploy.md` 5절
   - 콘솔의 **"고급 기능 활성화"는 누르지 않는다** (되돌릴 수 없고, 유료 전환·지출 한도 해제)
   - 쓰지 않는 기간에는 인스턴스를 중지한다 (크레딧). 다시 시작하면 퍼블릭 IP가 바뀐다
-- 이후: #12 Swagger → #13 회고
+- HTTPS는 이번 프로젝트에서 적용하지 않는다 (#29 Not planned). 운영 서버는 HTTP, 데모 계정만
+- 이후: #13 회고 → 2개월차 (#30 DB 백업, #31 CD)

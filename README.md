@@ -17,6 +17,7 @@
 | Persistence | Spring Data JPA, MySQL 8.4, Flyway |
 | Security | Spring Security, JWT (Access Token) |
 | Test | JUnit 5, Testcontainers (MySQL) |
+| API 문서 | springdoc-openapi (Swagger UI) |
 | CI/CD · 배포 | GitHub Actions, Docker, Docker Compose, AWS EC2 (→ ADR-012) |
 | 이후 도입 예정 | Redis, k6, Prometheus/Grafana, Resilience4j, Kafka, Spring Batch |
 
@@ -251,7 +252,10 @@ erDiagram
 ## 9. API 명세
 
 - 설계 문서: [docs/api-spec.md](docs/api-spec.md) (공통 규칙, 엔드포인트, 에러 코드)
-- Swagger UI: 작성 예정 (1개월차에 springdoc으로 공개)
+- Swagger UI: 앱 실행 후 `/swagger-ui.html` (로컬: http://localhost:8080/swagger-ui.html, OpenAPI JSON: `/v3/api-docs`)
+  - 코드에서 생성되므로 엔드포인트·요청/응답 스키마는 항상 실제 코드와 같습니다. 정책·에러 코드의 기준은 위 설계 문서입니다.
+  - 로그인(A2)으로 받은 `accessToken`을 **Authorize**에 넣으면 자물쇠 표시된 API(USER·ADMIN)를 호출할 수 있습니다.
+  - 운영 서버는 HTTP라서 토큰과 비밀번호가 평문으로 전송됩니다. 데모 계정만 사용합니다 (#29).
 
 ## 10. 실행 방법
 
@@ -412,3 +416,4 @@ EC2 생성부터 재배포·백업까지의 절차는 [docs/deploy.md](docs/depl
 - [x] 전역 예외 처리 (모든 에러를 Problem Details 형식으로)
 - [x] GitHub Actions CI (PR마다 빌드·테스트)
 - [x] 클라우드 배포 (AWS EC2 한 대 + Docker Compose, ADR-012)
+- [x] Swagger UI 공개 (springdoc)
