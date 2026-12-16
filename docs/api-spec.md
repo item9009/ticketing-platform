@@ -89,6 +89,11 @@ Spring 6부터 기본 지원하는 **RFC 9457 Problem Details** 형식을 따르
 - `detail`은 사용자에게 그대로 보여 줘도 되는 문장으로 씁니다.
 - 스택 트레이스, SQL, 클래스 이름은 절대 응답에 넣지 않습니다.
 - 구현: `@RestControllerAdvice` + `ErrorCode` enum + `BusinessException` 하나로 처리합니다.
+- **어디서 난 에러든 같은 형식**으로 응답합니다.
+  - 비즈니스 예외, 입력 검증 실패: `GlobalExceptionHandler`
+  - Spring MVC가 처리하는 예외(없는 URL, 지원하지 않는 메서드·Content-Type, JSON 형식 오류 등): 상태 코드에 맞는 코드로 바꿔 응답. 따로 정하지 않은 4xx는 `INVALID_INPUT`, 5xx는 `INTERNAL_ERROR`
+  - 필터 단계의 401/403: Spring Security 핸들러가 `GlobalExceptionHandler`로 넘김
+  - 컨트롤러에 닿기 전에 난 에러(방화벽이 거절한 URL, 필터 예외 등): Spring Boot 기본 `/error` 응답 대신 `ProblemErrorController`가 응답
 
 ### 1.6 페이지네이션
 
@@ -590,6 +595,9 @@ P2(공연 상세) 응답과 같은 형식. 등록 직후 상태는 `READY`입니
 | `AUTH_UNAUTHORIZED` | 401 | 로그인이 필요합니다. | 토큰 없음·만료·위조 |
 | `AUTH_INVALID_CREDENTIALS` | 401 | 이메일 또는 비밀번호가 올바르지 않습니다. | A2 |
 | `AUTH_FORBIDDEN` | 403 | 접근 권한이 없습니다. | |
+| `API_NOT_FOUND` | 404 | 요청한 API를 찾을 수 없습니다. | 없는 URL |
+| `METHOD_NOT_ALLOWED` | 405 | 지원하지 않는 HTTP 메서드입니다. | `Allow` 헤더 포함 |
+| `UNSUPPORTED_MEDIA_TYPE` | 415 | 지원하지 않는 Content-Type입니다. | |
 | `MEMBER_EMAIL_DUPLICATED` | 409 | 이미 가입된 이메일입니다. | A1 |
 | `PERFORMANCE_NOT_FOUND` | 404 | 공연을 찾을 수 없습니다. | |
 | `PERFORMANCE_NOT_OPEN` | 409 | 예매할 수 없는 공연입니다. | P9 |

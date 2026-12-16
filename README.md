@@ -341,3 +341,4 @@ curl http://localhost:8080/actuator/health   # {"status":"UP"}
 - [x] 공연·회차·좌석 조회 API
 - [x] 관리자 공연·회차 등록 API
 - [x] 예매 생성·취소 API (락 없이 기본 구현)
+- [x] 전역 예외 처리 (모든 에러를 Problem Details 형식으로)
