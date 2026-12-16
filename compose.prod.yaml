@@ -1,0 +1,50 @@
+# 운영 배포용 (#11, ADR-012): EC2 한 대에 애플리케이션과 MySQL을 함께 띄웁니다.
+# 실행: docker compose -f compose.prod.yaml up -d --build
+# 필요한 값은 같은 폴더의 .env 파일로 넘깁니다 (.env.example 참고). 값이 빠지면 시작하지 않습니다.
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: ticketing-prod-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ticketing
+      MYSQL_USER: ${DB_USERNAME:?DB_USERNAME 필요}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD 필요}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD 필요}
+      TZ: Asia/Seoul # ADR-006: MySQL 시스템 시간대 (time_zone 기본값 SYSTEM)
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+    # 포트를 호스트에 열지 않습니다. 같은 Compose 네트워크의 app만 접속합니다.
+    volumes:
+      - mysql-data:/var/lib/mysql
+    mem_limit: 640m
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  app:
+    build: .
+    image: ticketing-platform
+    container_name: ticketing-prod-app
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:mysql://mysql:3306/ticketing?connectionTimeZone=Asia/Seoul&forceConnectionTimeZoneToSession=true&characterEncoding=UTF-8
+      DB_USERNAME: ${DB_USERNAME}
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET 필요}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+    # 외부에는 80번으로 노출합니다. 배포 URL: http://<EC2 퍼블릭 IP>/
+    ports:
+      - "80:8080"
+    # Dockerfile의 MaxRAMPercentage=75 → 힙 약 576MB
+    mem_limit: 768m
+
+volumes:
+  mysql-data:

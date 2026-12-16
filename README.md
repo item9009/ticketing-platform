@@ -17,7 +17,7 @@
 | Persistence | Spring Data JPA, MySQL 8.4, Flyway |
 | Security | Spring Security, JWT (Access Token) |
 | Test | JUnit 5, Testcontainers (MySQL) |
-| CI/CD · 배포 | GitHub Actions, Docker (로컬 DB는 Docker Compose), 클라우드 배포 |
+| CI/CD · 배포 | GitHub Actions, Docker, Docker Compose, AWS EC2 (→ ADR-012) |
 | 이후 도입 예정 | Redis, k6, Prometheus/Grafana, Resilience4j, Kafka, Spring Batch |
 
 ---
@@ -280,6 +280,31 @@ curl http://localhost:8080/actuator/health   # {"status":"UP"}
 **DB 접속 정보 (로컬):** `localhost:3306` / DB `ticketing` / 계정 `ticketing` · `ticketing`
 3306 포트를 이미 쓰고 있으면 `MYSQL_PORT=3307 docker compose up -d`로 바꾸고, 실행 시 `DB_URL`을 같은 포트로 지정합니다.
 
+### Docker 이미지로 실행 (배포용)
+
+`Dockerfile`이 jar를 빌드해 JRE 이미지에 담습니다. 이미지는 `prod` 프로필로 실행되고, 시간대는 Asia/Seoul로 고정됩니다 (ADR-006).
+
+```bash
+docker build -t ticketing-platform .
+docker run -d -p 8080:8080 \
+  -e DB_URL='jdbc:mysql://<DB 호스트>:3306/ticketing?connectionTimeZone=Asia/Seoul&forceConnectionTimeZoneToSession=true&characterEncoding=UTF-8' \
+  -e DB_USERNAME=... -e DB_PASSWORD=... -e JWT_SECRET=... \
+  ticketing-platform
+```
+
+`prod` 프로필은 DB 접속 정보와 `JWT_SECRET`에 기본값이 없어, 하나라도 빠지면 시작에 실패합니다. SQL 로그는 남기지 않습니다.
+
+### 클라우드 배포 (AWS EC2 한 대 + Docker Compose)
+
+`compose.prod.yaml`이 이 이미지와 MySQL 8.4를 함께 띄웁니다. 값은 `.env`로 넘깁니다 (`.env.example` 참고).
+
+```bash
+cp .env.example .env   # 값 변경
+docker compose -f compose.prod.yaml up -d --build
+```
+
+EC2 생성부터 재배포·백업까지의 절차는 [docs/deploy.md](docs/deploy.md), 구성을 고른 이유는 ADR-012에 있습니다.
+
 ## 11. 성능 측정 기록
 
 > 2개월차부터 단계별 측정 결과를 기록합니다.
@@ -347,6 +372,21 @@ curl http://localhost:8080/actuator/health   # {"status":"UP"}
 - **결정:** M3 요청 하나로 만들 수 있는 좌석을 10,000석으로 제한한다.
 - **이유:** 좌석을 범위로 받기 때문에 숫자 하나를 잘못 적으면 수십억 건을 만들려고 시도해 메모리가 바닥난다.
 - **대가:** 10,000석을 넘는 공연장은 등록할 수 없다. 필요해지면 JDBC batch insert 전환과 함께 다시 정한다.
+
+### ADR-012. 1개월차 배포는 EC2 한 대에 앱과 MySQL을 함께 띄운다
+- **상황:** AWS 신규 계정은 무료 플랜(크레딧 $100, 6개월)이고, 새 가입 방식의 프로젝트 계정이라 리전이 시드니(ap-southeast-2)로 고정되어 있다. 크레딧이 끝나면 무료 플랜이 끝나 배포도 멈춘다.
+- **비용 비교 (시드니 온디맨드, 월 730시간 기준 추정):**
+
+  | 구성 | 월 비용 | $100로 유지 |
+  |---|---|---|
+  | EC2 t4g.small + MySQL 컨테이너 | 약 $18 (인스턴스 $12.3 + 퍼블릭 IPv4 $3.7 + EBS 20GB 약 $2) | 약 5.5개월 |
+  | EC2 t4g.small + RDS db.t4g.micro | 약 $32 (위 + RDS $11.7 + 스토리지 약 $2.5) | 약 3개월 |
+
+  인스턴스·IPv4 단가는 t4g.small $0.0168/h, db.t4g.micro $0.016/h, IPv4 $0.005/h. EBS·RDS 스토리지는 확인 전 추정치로, 실제 청구액을 보고 갱신한다.
+- **결정:** EC2 t4g.small 한 대에 `compose.prod.yaml`로 앱과 MySQL 8.4를 띄운다. MySQL 포트는 외부에 열지 않는다. RDS는 2개월차 이후 측정 기간에만 만들어 컨테이너 MySQL과 비교하고, 끝나면 스냅샷을 남기고 삭제한다.
+- **이유:** RDS를 상시 두면 크레딧이 3개월 만에 끝난다. 1개월차 목표는 배포 URL과 운영 환경 분리이고, 성능 측정은 같은 리전 안에서 하면 리전 거리와 무관하다.
+- **대가:** 서버 한 대라 장애 시 서비스 전체가 멈추고(고가용성 없음), DB 백업·복구를 직접 해야 한다. 한국에서 접속하면 서울 리전보다 왕복 지연이 크다. 단일 구성으로도 크레딧이 6개월을 다 버티지 못하므로, 쓰지 않는 기간에는 인스턴스를 중지한다.
+- **다시 정할 때:** 측정에서 DB와 앱이 자원을 다투는 것이 확인되거나, 크레딧·플랜 조건이 바뀌면 RDS 분리를 다시 검토한다.
 
 ---
 
