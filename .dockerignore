@@ -1,0 +1,18 @@
+# 이미지 빌드에 필요한 것만 보냅니다 (Dockerfile은 gradlew, gradle/, build.gradle, settings.gradle, src/만 사용)
+.git
+.github
+.gradle
+.idea
+.vscode
+build
+out
+bin
+docs
+*.md
+*.iml
+.DS_Store
+.env
+*.env
+compose.yaml
+compose.prod.yaml
+.env.example
