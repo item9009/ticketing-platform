@@ -38,6 +38,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/performances", "/api/v1/performances/{id}",
                                 "/api/v1/performances/{id}/schedules", "/api/v1/schedules/{id}/seats").permitAll()
                         .requestMatchers("/actuator/health", "/error").permitAll()
+                        // API 문서 (#12). 문서만 공개되고, 각 API의 권한 검사는 그대로입니다.
+                        .requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs", "/v3/api-docs/**").permitAll()
                         .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 // 필터 단계의 401/403도 GlobalExceptionHandler가 같은 형식으로 응답합니다.

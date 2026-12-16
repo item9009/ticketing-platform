@@ -7,6 +7,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import io.swagger.v3.oas.annotations.Hidden;
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
@@ -18,6 +19,7 @@ import lombok.extern.slf4j.Slf4j;
  * Spring Boot 기본 BasicErrorController는 Problem Details 형식이 아니고 시각도 UTC라 대신합니다.
  */
 @Slf4j
+@Hidden
 @RestController
 @RequiredArgsConstructor
 public class ProblemErrorController implements ErrorController {
