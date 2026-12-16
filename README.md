@@ -417,3 +417,4 @@ EC2 생성부터 재배포·백업까지의 절차는 [docs/deploy.md](docs/depl
 - [x] GitHub Actions CI (PR마다 빌드·테스트)
 - [x] 클라우드 배포 (AWS EC2 한 대 + Docker Compose, ADR-012)
 - [x] Swagger UI 공개 (springdoc)
+- [x] 1개월차 회고 → [docs/retrospective/month-1.md](docs/retrospective/month-1.md)
