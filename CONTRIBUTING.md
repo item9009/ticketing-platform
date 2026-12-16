@@ -41,7 +41,7 @@ ticketing-platform/
 ### main 브랜치 보호 규칙 (GitHub Settings → Branches)
 
 - Require a pull request before merging
-- Require status checks to pass (GitHub Actions CI, 4주차에 연결)
+- Require status checks to pass: `build` (`.github/workflows/ci.yml`의 job. PR마다 `./gradlew build`로 컴파일·전체 테스트 실행)
 - 머지 방식: **Squash and merge**. PR 하나가 커밋 하나로 남아서 히스토리가 진화 과정 그대로 읽힙니다.
 
 ---

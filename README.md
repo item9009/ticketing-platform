@@ -1,5 +1,7 @@
 # 🎫 공연·팝업 티켓 예매 플랫폼
 
+[![CI](https://github.com/item9009/ticketing-platform/actions/workflows/ci.yml/badge.svg)](https://github.com/item9009/ticketing-platform/actions/workflows/ci.yml)
+
 인기 공연·팝업의 좌석을 오픈 시간에 선착순으로 예매하는 플랫폼입니다.
 
 > 이 프로젝트는 **모놀리식 MVP에서 시작해, 문제를 재현하고 측정하고 개선하면서 아키텍처를 단계적으로 진화시키는 과정**을 기록합니다.
@@ -342,3 +344,4 @@ curl http://localhost:8080/actuator/health   # {"status":"UP"}
 - [x] 관리자 공연·회차 등록 API
 - [x] 예매 생성·취소 API (락 없이 기본 구현)
 - [x] 전역 예외 처리 (모든 에러를 Problem Details 형식으로)
+- [x] GitHub Actions CI (PR마다 빌드·테스트)
