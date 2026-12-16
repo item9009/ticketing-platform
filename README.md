@@ -82,8 +82,8 @@
 - [x] 회원가입, 로그인 (JWT Access Token)
 - [x] 공연 목록·상세, 회차 목록 조회 (공개 상태인 공연만)
 - [x] 회차별 좌석 배치도와 잔여석 조회
-- [ ] 좌석 선택 후 예매
-- [ ] 내 예매 목록 조회, 예매 취소
+- [x] 좌석 선택 후 예매
+- [x] 내 예매 목록 조회, 예매 취소
 - [x] 관리자: 공연·회차·좌석 등록, 공연 공개 상태 변경
 
 **MVP에서 하지 않는 것:** 결제(4개월차), 대기열(3개월차), 알림(5개월차), 리프레시 토큰(2개월차), 관리자 화면, 소셜 로그인, 할인·쿠폰
@@ -417,3 +417,4 @@ EC2 생성부터 재배포·백업까지의 절차는 [docs/deploy.md](docs/depl
 - [x] GitHub Actions CI (PR마다 빌드·테스트)
 - [x] 클라우드 배포 (AWS EC2 한 대 + Docker Compose, ADR-012)
 - [x] Swagger UI 공개 (springdoc)
+- [x] 1개월차 회고 → [docs/retrospective/month-1.md](docs/retrospective/month-1.md)
