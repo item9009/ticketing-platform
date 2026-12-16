@@ -1,0 +1,16 @@
+# 운영 프로필 (Docker 이미지가 SPRING_PROFILES_ACTIVE=prod로 실행)
+# DB 접속 정보와 JWT_SECRET은 기본값 없이 환경 변수로만 받습니다.
+spring:
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  jpa:
+    properties:
+      hibernate:
+        format_sql: false
+
+logging:
+  level:
+    # 로컬처럼 모든 SQL을 남기면 로그가 너무 많아집니다.
+    org.hibernate.SQL: info
