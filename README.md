@@ -319,6 +319,12 @@ EC2 생성부터 재배포·백업까지의 절차는 [docs/deploy.md](docs/depl
 
 > 겪을 때마다 바로 기록합니다.
 
+### 운영용 Compose를 로컬에서 띄우자 컨테이너 이름이 충돌함 (#11)
+- **증상:** 배포 전 검증으로 맥북에서 `compose.prod.yaml`을 실행하자 MySQL 컨테이너가 만들어지지 않았다. `Conflict. The container name "/ticketing-mysql" is already in use`
+- **원인:** 로컬 개발용 `compose.yaml`과 운영용 `compose.prod.yaml`이 모두 `container_name: ticketing-mysql`을 썼다. Compose 프로젝트 이름(`-p`)을 다르게 줘도, `container_name`을 직접 지정하면 Docker 호스트 전체에서 하나만 쓸 수 있다.
+- **해결:** 운영용 컨테이너 이름을 `ticketing-prod-mysql`, `ticketing-prod-app`으로 나누고 `docs/deploy.md`의 명령도 맞췄다.
+- **배운 점:** `container_name`을 고정하면 같은 호스트에서 환경을 둘 이상 띄울 수 없다. 환경마다 이름을 다르게 하거나, 고정하지 않고 프로젝트 이름에 맡긴다.
+
 ---
 
 ## 13. ADR (아키텍처 결정 기록)
