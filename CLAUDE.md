@@ -97,12 +97,11 @@ io.github.item9009.ticketing
 
 ## 현재 진행 상황
 
-- 완료: 요구사항(#1), ERD(#2), 저장소 규칙(#3), API 명세(#4), 프로젝트 세팅(#5)
-- **다음: #6 회원가입·로그인 (Spring Security · JWT)**
-  - API 명세 A1(회원가입), A2(로그인), A3(내 정보)
-  - BCrypt, JWT Access Token 1시간, `Authorization: Bearer` 필터, 401/403을 Problem Details로
-  - 로그인 실패는 이메일 없음·비밀번호 틀림 모두 같은 에러 (`AUTH_INVALID_CREDENTIALS`)
-  - JWT 시크릿은 환경 변수 `JWT_SECRET`
-  - ADMIN 초기 계정은 Flyway에 비밀번호 해시를 넣지 않고, 환경 변수(`ADMIN_EMAIL`, `ADMIN_PASSWORD`)가 있을 때만 시작 시 없으면 생성
-  - 전역 예외 처리(#9)의 기본 골격(`ErrorCode`, `BusinessException`, `@RestControllerAdvice`)이 필요하면 #6에서 최소한으로 만들고 PR에 적는다
-- 이후: #7 조회 API → #8 예매·취소 API → #9 전역 예외 처리 → #10 CI → #11 배포 → #12 Swagger → #13 회고
+- 완료: #1~#10 (요구사항·ERD·API 명세·세팅·인증·조회·예매·예외 처리·CI), #11 배포
+- **배포 환경 (#11, ADR-012, `docs/deploy.md`)**
+  - AWS 무료 플랜 (크레딧 $100, 2027-06-16까지). 새 가입 방식(Builder ID + 프로젝트) 계정이라 리전은 시드니(ap-southeast-2) 고정
+  - EC2 `ticketing-prod` (t4g.small, Ubuntu 26.04 Arm)에 `compose.prod.yaml`로 앱 + MySQL. 비밀값은 서버의 `~/ticketing-platform/.env`에만 있다
+  - 접속: `ssh -i ~/.ssh/ticketing-prod ubuntu@<퍼블릭 IP>` 또는 콘솔의 EC2 Instance Connect. 새 PC는 `docs/deploy.md` 5절
+  - 콘솔의 **"고급 기능 활성화"는 누르지 않는다** (되돌릴 수 없고, 유료 전환·지출 한도 해제)
+  - 쓰지 않는 기간에는 인스턴스를 중지한다 (크레딧). 다시 시작하면 퍼블릭 IP가 바뀐다
+- 이후: #12 Swagger → #13 회고
