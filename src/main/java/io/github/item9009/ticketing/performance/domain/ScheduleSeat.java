@@ -68,7 +68,7 @@ public class ScheduleSeat extends BaseTimeEntity {
 
     /**
      * 좌석을 예매 상태로 바꿉니다. 이 검사는 메모리에 읽어 온 상태만 보므로 동시 요청은 막지 못합니다.
-     * MVP는 일부러 락을 걸지 않습니다. (ADR-002, 2개월차에 재현·해결)
+     * 호출하는 쪽이 좌석 행을 잠그고 읽어야 합니다. (ADR-002, #40)
      */
     public void reserve() {
         if (!isAvailable()) {

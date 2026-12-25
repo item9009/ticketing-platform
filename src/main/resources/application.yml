@@ -8,6 +8,10 @@ spring:
     url: ${DB_URL:jdbc:mysql://localhost:3306/ticketing?connectionTimeZone=Asia/Seoul&forceConnectionTimeZoneToSession=true&characterEncoding=UTF-8}
     username: ${DB_USERNAME:ticketing}
     password: ${DB_PASSWORD:ticketing}
+    hikari:
+      # 좌석 락(#40)을 기다리는 최대 시간. MySQL 기본 50초는 사용자가 기다리기엔 길어서 5초로 줄인다.
+      # 넘기면 409 SEAT_BUSY로 응답한다.
+      connection-init-sql: SET SESSION innodb_lock_wait_timeout=5
 
   jpa:
     open-in-view: false
@@ -30,6 +34,9 @@ spring:
     locations: classpath:db/migration
 
 app:
+  reservation:
+    # 예매 동시성 제어 방식: pessimistic(좌석 FOR UPDATE) | none(락 없음, 중복 예매 재현·비교용). 방식 비교는 #44
+    lock-strategy: ${RESERVATION_LOCK_STRATEGY:pessimistic}
   jwt:
     # 32바이트 이상이 없으면 시작에 실패합니다. 로컬의 gradlew bootRun·test는 build.gradle이 개발용 키를 넣습니다.
     secret: ${JWT_SECRET:}

@@ -42,7 +42,8 @@ class ReservationRaceScenario {
             int succeeded,
             Map<String, Integer> failures,
             long confirmedReservations,
-            String seatStatus) {
+            String seatStatus,
+            long elapsedMillis) {
 
         /** P7 위반: 좌석 하나에 CONFIRMED 예매가 둘 이상 */
         boolean duplicated() {
@@ -72,8 +73,28 @@ class ReservationRaceScenario {
 
     /** 새 좌석 1개와 회원 {@code users}명을 만들고, 전원이 같은 순간에 그 좌석을 예매하게 합니다. */
     Result run(int users) throws Exception {
-        Fixture fixture = tx.execute(status -> createFixture(users));
+        return race(prepare(users));
+    }
 
+    /** 좌석 1개와 회원 {@code users}명을 커밋해 둔다. 요청은 {@link #race}에서 보낸다. */
+    Fixture prepare(int users) {
+        return tx.execute(status -> createFixture(users));
+    }
+
+    /** 같은 회차·같은 등급에 좌석을 하나 더 만든다 (좌석 여러 개를 함께 잡는 시나리오용). */
+    Long addSeat(Fixture fixture, int seatNumber) {
+        return tx.execute(status -> {
+            Long gradeId = jdbc.queryForObject(
+                    "select seat_grade_id from schedule_seat where id = ?", Long.class, fixture.seatId);
+            ScheduleSeat seat = ScheduleSeat.of(em.getReference(Schedule.class, fixture.scheduleId),
+                    em.getReference(SeatGrade.class, gradeId), "A", "1", seatNumber);
+            em.persist(seat);
+            return seat.getId();
+        });
+    }
+
+    Result race(Fixture fixture) throws Exception {
+        int users = fixture.memberIds.size();
         ExecutorService executor = Executors.newFixedThreadPool(users);
         CountDownLatch ready = new CountDownLatch(users);
         CountDownLatch go = new CountDownLatch(1);
@@ -95,6 +116,7 @@ class ReservationRaceScenario {
                 }));
             }
             ready.await();
+            long start = System.nanoTime();
             go.countDown();
 
             int succeeded = 0;
@@ -107,8 +129,9 @@ class ReservationRaceScenario {
                     failures.merge(outcome, 1, Integer::sum);
                 }
             }
+            long elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
             return new Result(users, succeeded, failures,
-                    confirmedReservations(fixture.seatId), seatStatus(fixture.seatId));
+                    confirmedReservations(fixture.seatId), seatStatus(fixture.seatId), elapsedMillis);
         } finally {
             executor.shutdownNow();
         }
@@ -146,7 +169,7 @@ class ReservationRaceScenario {
         return e.getClass().getSimpleName();
     }
 
-    private record Fixture(Long scheduleId, Long seatId, List<Long> memberIds) {
+    record Fixture(Long scheduleId, Long seatId, List<Long> memberIds) {
     }
 
     private Fixture createFixture(int users) {

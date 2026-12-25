@@ -394,12 +394,13 @@ Spring 6부터 기본 지원하는 **RFC 9457 Problem Details** 형식을 따르
 | 3 | 공연이 `OPEN` (P9). 여기서 걸리는 것은 `CLOSED` 공연 | `PERFORMANCE_NOT_OPEN` 409 |
 | 4 | 현재 시각 ≥ `booking_open_at` (P4) | `BOOKING_NOT_OPENED` 409 |
 | 5 | 현재 시각 < 회차 시작 1시간 전 (P8) | `BOOKING_CLOSED` 409 |
-| 6 | 좌석이 모두 이 회차 소속 | `SEAT_NOT_IN_SCHEDULE` 400 |
+| 6 | 좌석이 모두 이 회차 소속. 이때 좌석 행을 `FOR UPDATE`로 잠그고 읽는다 (#40) | `SEAT_NOT_IN_SCHEDULE` 400 / `SEAT_BUSY` 409 |
 | 7 | 이 회차 내 기존 `CONFIRMED` 좌석 수 + 요청 수 ≤ 4 (P3) | `RESERVATION_MEMBER_LIMIT_EXCEEDED` 409 |
 | 8 | 좌석이 모두 `AVAILABLE` (P7) | `SEAT_ALREADY_RESERVED` 409 |
 | 9 | 좌석 상태 `RESERVED` 변경 + 예매·예매좌석 저장 (**같은 트랜잭션**) | |
 
-- MVP는 **락 없이** 구현합니다 (ADR-002). 8번과 9번 사이에 다른 요청이 끼어들면 중복 예매가 생기고, 2개월차에 이 문제를 재현합니다.
+- 동시 요청은 6번에서 좌석 행을 잠가(비관적 락, #40) 한 요청씩 처리합니다. 먼저 잠근 요청이 커밋한 뒤에야 다음 요청이 읽으므로, 나중 요청은 8번에서 `SEAT_ALREADY_RESERVED`가 됩니다. 락 방식은 `app.reservation.lock-strategy`로 바꿀 수 있고 `none`이면 중복 예매가 생깁니다 (ADR-002, 방식 비교는 #44).
+- 락을 5초 안에 얻지 못하거나 교착으로 롤백되면 `SEAT_BUSY` 409입니다. 서버 오류가 아니라 잠시 뒤 다시 시도하면 성공할 수 있는 상태입니다.
 - 가격은 요청에서 받지 않고 서버에서 등급 가격으로 계산해 `reservation_seat.price`에 스냅샷으로 저장합니다.
 - 상태는 즉시 `CONFIRMED` (P5). 4개월차에 `PENDING`으로 바뀌면 응답의 `status`만 달라지고 URL은 그대로 둡니다.
 - `reservationNo` 형식: `R` + 회차 날짜(`yyyyMMdd`) + `-` + 영문 대문자·숫자 6자리 랜덤. 혼동되는 문자(0, O, 1, I)는 제외. UNIQUE 충돌 시 재생성합니다.
@@ -610,6 +611,7 @@ P2(공연 상세) 응답과 같은 형식. 등록 직후 상태는 `READY`입니
 | `SEAT_DUPLICATED` | 400 | 중복된 좌석이 있습니다. | M3 |
 | `SEAT_NOT_IN_SCHEDULE` | 400 | 이 회차의 좌석이 아닌 좌석이 포함되어 있습니다. | R1 |
 | `SEAT_ALREADY_RESERVED` | 409 | 이미 예매된 좌석이 포함되어 있습니다. | P7 |
+| `SEAT_BUSY` | 409 | 다른 요청이 같은 좌석을 처리하고 있습니다. 잠시 후 다시 시도해 주세요. | R1 (락 대기 초과) |
 | `BOOKING_NOT_OPENED` | 409 | 아직 예매가 시작되지 않았습니다. | P4 |
 | `BOOKING_CLOSED` | 409 | 예매가 마감된 회차입니다. | P8 |
 | `RESERVATION_SEAT_COUNT_EXCEEDED` | 400 | 한 번에 최대 4석까지 예매할 수 있습니다. | P2 |
