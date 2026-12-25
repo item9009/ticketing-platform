@@ -206,7 +206,7 @@ Spring 6부터 기본 지원하는 **RFC 9457 Problem Details** 형식을 따르
 }
 ```
 
-- `expiresIn`은 초 단위. MVP는 1시간으로 두고, 만료되면 다시 로그인합니다. (리프레시 토큰은 2개월차, ADR-005)
+- `expiresIn`은 초 단위. MVP는 1시간으로 두고, 만료되면 다시 로그인합니다. (리프레시 토큰은 시점 미정, ADR-005)
 - 이메일이 없을 때와 비밀번호가 틀렸을 때 **같은 에러**를 반환합니다. 가입된 이메일인지 알아내는 것을 막기 위해서입니다.
 
 **Errors:** `INVALID_INPUT`(400), `AUTH_INVALID_CREDENTIALS`(401)
@@ -624,7 +624,7 @@ P2(공연 상세) 응답과 같은 형식. 등록 직후 상태는 `READY`입니
 
 | 시점 | 변경 | 영향받는 API |
 |---|---|---|
-| 2개월차 | 리프레시 토큰 추가 (`POST /auth/refresh`, `POST /auth/logout`) | A2 응답에 `refreshToken` 추가 |
+| 시점 미정 | 리프레시 토큰 추가 (`POST /auth/refresh`, `POST /auth/logout`) | A2 응답에 `refreshToken` 추가 |
 | 2개월차 | 동시성 제어 적용 | R1 내부 구현만 변경. 명세는 그대로 (같은 명세로 전후 비교) |
 | 3개월차 | 대기열 도입 (`POST /queue/{scheduleId}`, 대기 순번 조회) | R1 호출 전에 대기열 토큰 필요 |
 | 3개월차 | 좌석 조회 캐싱 | P3, P4 응답은 그대로, 잔여석 정합성 정책 추가 |
