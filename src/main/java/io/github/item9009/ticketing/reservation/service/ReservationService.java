@@ -3,6 +3,7 @@ package io.github.item9009.ticketing.reservation.service;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -47,12 +48,21 @@ public class ReservationService {
     private final ScheduleSeatRepository scheduleSeatRepository;
     private final MemberRepository memberRepository;
     private final ReservationNoGenerator reservationNoGenerator;
+    private final ReservationProperties properties;
     private final Clock clock;
+
+    /** 응답의 좌석 순서. 락을 잡는 순서(id)와 별개로 구역·열·번호 순으로 보여준다. */
+    private static final Comparator<ScheduleSeat> SEAT_ORDER = Comparator
+            .comparing(ScheduleSeat::getSection)
+            .thenComparingInt((ScheduleSeat seat) -> seat.getSeatRow().length())
+            .thenComparing(ScheduleSeat::getSeatRow)
+            .thenComparingInt(ScheduleSeat::getSeatNumber);
 
     /**
      * 검증 순서는 api-spec R1을 따릅니다 (싼 검증부터).
-     * MVP는 락 없이 구현합니다 (ADR-002). 좌석 상태 확인(8)과 변경(9) 사이에 다른 요청이 끼어들면
-     * 같은 좌석이 두 번 예매될 수 있고, 2개월차에 이 문제를 재현·해결합니다.
+     * 동시성 제어는 {@code app.reservation.lock-strategy}로 고릅니다. {@code none}이면 좌석 상태 확인(8)과
+     * 변경(9) 사이에 다른 요청이 끼어들어 같은 좌석이 두 번 예매될 수 있고 (ADR-002, #37, #45),
+     * {@code pessimistic}이면 6번에서 좌석 행을 잠가 확인부터 변경·커밋까지를 한 요청씩 처리합니다. (#40)
      */
     @Transactional
     public ReservationResponse reserve(Long memberId, ReservationRequest request) {
@@ -69,7 +79,7 @@ public class ReservationService {
         LocalDateTime now = LocalDateTime.now(clock);
         schedule.validateBookable(now);
         // 6. 좌석이 모두 이 회차 소속 (다른 회차·없는 좌석은 조회 결과에서 빠짐)
-        List<ScheduleSeat> seats = scheduleSeatRepository.findWithGradeByScheduleIdAndIdIn(schedule.getId(), seatIds);
+        List<ScheduleSeat> seats = findSeats(schedule.getId(), seatIds);
         if (seats.size() != seatIds.size()) {
             throw new BusinessException(ErrorCode.SEAT_NOT_IN_SCHEDULE);
         }
@@ -91,6 +101,16 @@ public class ReservationService {
         List<ReservationSeat> reservationSeats = reservationSeatRepository.saveAll(
                 seats.stream().map(seat -> ReservationSeat.of(reservation, seat)).toList());
         return ReservationResponse.of(reservation, reservationSeats);
+    }
+
+    private List<ScheduleSeat> findSeats(Long scheduleId, List<Long> seatIds) {
+        return switch (properties.lockStrategy()) {
+            case NONE -> scheduleSeatRepository.findWithGradeByScheduleIdAndIdIn(scheduleId, seatIds);
+            // 잠금은 id 순이라 응답용으로 다시 정렬한다. 등급(가격)은 지연 로딩으로 읽는다.
+            case PESSIMISTIC -> scheduleSeatRepository.findForUpdateByScheduleIdAndIdIn(scheduleId, seatIds).stream()
+                    .sorted(SEAT_ORDER)
+                    .toList();
+        };
     }
 
     public PageResponse<ReservationSummaryResponse> getMyReservations(

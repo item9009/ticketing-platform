@@ -2,6 +2,7 @@ package io.github.item9009.ticketing.global.error;
 
 import java.util.List;
 
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
@@ -33,6 +34,17 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         ErrorCode errorCode = e.getErrorCode();
         return ResponseEntity.status(errorCode.getStatus())
                 .body(problemDetailFactory.create(errorCode, request.getRequestURI()));
+    }
+
+    /**
+     * 좌석 락을 기다리다 시간이 지났거나(1205) 교착으로 롤백된(1213) 요청. 다시 시도하면 성공할 수 있어
+     * 서버 오류가 아니라 409로 알린다. (api-spec SEAT_BUSY)
+     */
+    @ExceptionHandler(PessimisticLockingFailureException.class)
+    ResponseEntity<ProblemDetail> handleLockFailure(PessimisticLockingFailureException e, HttpServletRequest request) {
+        log.warn("좌석 락을 얻지 못했습니다: {}", e.getMostSpecificCause().getMessage());
+        return ResponseEntity.status(ErrorCode.SEAT_BUSY.getStatus())
+                .body(problemDetailFactory.create(ErrorCode.SEAT_BUSY, request.getRequestURI()));
     }
 
     /** 예상하지 못한 예외. 내부 메시지는 로그에만 남기고 응답에는 넣지 않습니다. */

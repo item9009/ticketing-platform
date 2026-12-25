@@ -31,6 +31,7 @@ public enum ErrorCode {
     BOOKING_CLOSED(HttpStatus.CONFLICT, "예매가 마감된 회차입니다."),
     SEAT_NOT_IN_SCHEDULE(HttpStatus.BAD_REQUEST, "이 회차의 좌석이 아닌 좌석이 포함되어 있습니다."),
     SEAT_ALREADY_RESERVED(HttpStatus.CONFLICT, "이미 예매된 좌석이 포함되어 있습니다."),
+    SEAT_BUSY(HttpStatus.CONFLICT, "다른 요청이 같은 좌석을 처리하고 있습니다. 잠시 후 다시 시도해 주세요."),
     RESERVATION_SEAT_COUNT_EXCEEDED(HttpStatus.BAD_REQUEST, "한 번에 최대 4석까지 예매할 수 있습니다."),
     RESERVATION_MEMBER_LIMIT_EXCEEDED(HttpStatus.CONFLICT, "회차당 최대 4석까지 예매할 수 있습니다."),
     RESERVATION_NOT_FOUND(HttpStatus.NOT_FOUND, "예매 내역을 찾을 수 없습니다."),
