@@ -14,6 +14,8 @@ public record ReservationProperties(@DefaultValue("pessimistic") LockStrategy lo
         /** 락 없음. 중복 예매가 생기는 MVP 구현이라 비교 기준선으로만 쓴다. (ADR-002, #37) */
         NONE,
         /** 좌석 행을 {@code SELECT ... FOR UPDATE}로 잠근다. (#40) */
-        PESSIMISTIC
+        PESSIMISTIC,
+        /** 읽을 때의 version과 같을 때만 UPDATE한다. 충돌하면 재시도 없이 실패시킨다. (#41) */
+        OPTIMISTIC
     }
 }

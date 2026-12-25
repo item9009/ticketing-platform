@@ -1,10 +1,12 @@
 package io.github.item9009.ticketing.performance.repository;
 
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 
 import io.github.item9009.ticketing.performance.domain.ScheduleSeat;
@@ -48,6 +50,21 @@ public interface ScheduleSeatRepository extends JpaRepository<ScheduleSeat, Long
             order by s.id
             """)
     List<ScheduleSeat> findForUpdateByScheduleIdAndIdIn(Long scheduleId, Collection<Long> ids);
+
+    /**
+     * 낙관적 락 (#41): 읽을 때의 version과 지금 version이 같을 때만 RESERVED로 바꾸고 version을 올립니다.
+     * 그 사이 다른 요청이 같은 좌석을 바꿨다면 0행이 바뀌고, 호출하는 쪽이 예매를 실패시킵니다.
+     * 일반 UPDATE와 달리 조건이 붙어 있어 갱신 손실이 생기지 않습니다. (#45)
+     */
+    @Modifying(flushAutomatically = true)
+    @Query("""
+            update ScheduleSeat s
+            set s.status = io.github.item9009.ticketing.performance.domain.SeatStatus.RESERVED,
+                s.version = s.version + 1,
+                s.updatedAt = :now
+            where s.id = :id and s.version = :version
+            """)
+    int reserveIfVersionMatches(Long id, long version, LocalDateTime now);
 
     /** 예매할 좌석을 등급(가격)과 함께 읽습니다. 다른 회차의 좌석은 결과에서 빠집니다. 락은 걸지 않습니다. (ADR-002) */
     @Query("""
