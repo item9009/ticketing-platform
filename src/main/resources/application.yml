@@ -35,7 +35,7 @@ spring:
 
 app:
   reservation:
-    # 예매 동시성 제어 방식: pessimistic(좌석 FOR UPDATE) | none(락 없음, 중복 예매 재현·비교용). 방식 비교는 #44
+    # 예매 동시성 제어 방식: pessimistic(좌석 FOR UPDATE) | optimistic(version 비교) | none(락 없음, 중복 예매 재현·비교용). 방식 비교는 #44
     lock-strategy: ${RESERVATION_LOCK_STRATEGY:pessimistic}
   jwt:
     # 32바이트 이상이 없으면 시작에 실패합니다. 로컬의 gradlew bootRun·test는 build.gradle이 개발용 키를 넣습니다.
