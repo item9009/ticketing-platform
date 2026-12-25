@@ -90,7 +90,7 @@ class ReservationRaceScenario {
                     } catch (BusinessException e) {
                         return e.getErrorCode().name();
                     } catch (RuntimeException e) {
-                        return e.getClass().getSimpleName();
+                        return describe(e);
                     }
                 }));
             }
@@ -131,6 +131,19 @@ class ReservationRaceScenario {
         }
         performanceIds.clear();
         memberIds.clear();
+    }
+
+    /**
+     * 실패 사유를 예외 이름과 MySQL 에러 코드로 나눕니다. 같은 {@code CannotAcquireLockException}이라도
+     * 1213은 교착(deadlock), 1205는 락 대기 시간 초과라서 원인이 다릅니다. (#45)
+     */
+    private static String describe(RuntimeException e) {
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            if (cause instanceof java.sql.SQLException sql) {
+                return e.getClass().getSimpleName() + "(MySQL " + sql.getErrorCode() + ")";
+            }
+        }
+        return e.getClass().getSimpleName();
     }
 
     private record Fixture(Long scheduleId, Long seatId, List<Long> memberIds) {

@@ -332,7 +332,7 @@ EC2 생성부터 재배포·백업까지의 절차는 [docs/deploy.md](docs/depl
 
 - **조건:** Testcontainers MySQL 8.4(기본 격리 수준 REPEATABLE READ), 커넥션 풀 60, 로컬 PC, 같은 조건으로 2회 실행. 요청은 `ReservationService.reserve`를 직접 호출하고, 모든 스레드가 `CountDownLatch`로 같은 순간에 출발한다.
 - **결과:** 10명 이상이면 중복 예매(P7 위반)가 재현된다. 좌석 하나에 CONFIRMED 예매가 2~3건 남는다. 좌석 상태는 모든 라운드에서 `RESERVED`라서, **좌석만 보면 정상처럼 보이는데 예매 데이터만 어긋난다.**
-- **관찰:** 요청 대부분은 중복이 아니라 `CannotAcquireLockException`(DB 락 대기·교착)으로 실패한다(10명 라운드에서는 요청의 약 85%, 50명 라운드에서는 약 95%). 예매 한 건이 `schedule_seat`를 읽고 갱신하는 사이 다른 요청이 같은 행을 잠그기 때문으로 추정하지만, 정확한 원인은 아직 확인하지 않았다. 해결 방식을 비교할 때 이 실패 건수도 함께 본다.
+- **관찰:** 요청 대부분은 중복이 아니라 `CannotAcquireLockException`(MySQL 에러 1213, 교착)으로 실패한다(10명 라운드에서는 요청의 약 85%, 50명 라운드에서는 약 95%). 원인은 아래 트러블슈팅 "동시 예매에서 중복 예매와 교착이 함께 발생함"에서 확인했다. 해결 방식을 비교할 때 이 실패 건수도 함께 본다.
 - **재사용:** 시나리오는 `ReservationRaceScenario`로 분리했다. 해결 방식을 적용한 뒤 `ReservationConcurrencyTest`의 `REPRODUCED`를 `false`로 바꾸면 "성공 1건, CONFIRMED 1건, 중복 0 라운드"를 검증한다.
 - **TPS·p95:** 이 테스트는 정합성 확인용이라 측정하지 않았다. 해결 방식별 처리량은 부하 도구로 따로 잰다.
 
@@ -345,6 +345,27 @@ EC2 생성부터 재배포·백업까지의 절차는 [docs/deploy.md](docs/depl
 - **원인:** 로컬 개발용 `compose.yaml`과 운영용 `compose.prod.yaml`이 모두 `container_name: ticketing-mysql`을 썼다. Compose 프로젝트 이름(`-p`)을 다르게 줘도, `container_name`을 직접 지정하면 Docker 호스트 전체에서 하나만 쓸 수 있다.
 - **해결:** 운영용 컨테이너 이름을 `ticketing-prod-mysql`, `ticketing-prod-app`으로 나누고 `docs/deploy.md`의 명령도 맞췄다.
 - **배운 점:** `container_name`을 고정하면 같은 호스트에서 환경을 둘 이상 띄울 수 없다. 환경마다 이름을 다르게 하거나, 고정하지 않고 프로젝트 이름에 맡긴다.
+
+### 동시 예매에서 중복 예매와 교착이 함께 발생함 (#37, #45)
+- **증상:** 같은 좌석에 동시 요청을 보내면 (1) 좌석 하나에 CONFIRMED 예매가 2건 이상 생기고, (2) 요청 대부분이 `CannotAcquireLockException`으로 실패한다. 실패는 전부 MySQL 에러 1213(교착)이었고, 락 대기 시간 초과(1205)는 한 건도 없었다. 2명일 때는 중복 없이 한 명이 항상 교착으로 실패한다.
+- **원인:** 서로 다른 두 문제가 같은 쿼리 순서에서 나온다. 서비스가 보내는 SQL 순서는 `select schedule_seat`(AVAILABLE 확인) → `insert reservation` → `insert reservation_seat` → `update schedule_seat`이다. 좌석 상태 변경은 메모리에서만 하고, 트랜잭션이 끝날 때 flush되어 맨 마지막에 나간다.
+  1. **교착 (S → X 락 업그레이드):** `reservation_seat` INSERT는 FK 검사 때문에 `schedule_seat` 행에 공유 락(S)을 잡는다. S끼리는 호환되어 여러 트랜잭션이 동시에 S를 쥐고, 이어서 UPDATE가 같은 행의 배타 락(X)을 요구하면 서로의 S가 풀리길 기다리는 순환이 생긴다. InnoDB가 교착을 감지해 한쪽을 롤백한다(1213). 롤백된 쪽이 실패로 보이고, 남은 한쪽만 커밋해서 대부분의 라운드에서 성공은 1건이다.
+  2. **갱신 손실 (중복 예매):** 좌석 상태는 REPEATABLE READ 스냅샷(일반 SELECT)으로 읽는다. 스냅샷을 만든 뒤 다른 트랜잭션이 커밋해도 이 트랜잭션은 계속 AVAILABLE로 본다. 그런데 `update schedule_seat ... where id=?`에는 `status = 'AVAILABLE'` 조건이 없고, 잠금 읽기(현재 읽기)인 FK 검사는 상태를 보지 않는다. 그래서 이미 RESERVED가 된 행을 다시 RESERVED로 덮어쓰며 성공하고, 예매 행도 함께 커밋된다.
+  3. 중복이 생기려면 한 요청이 교착 구간에 같이 들어가지 못하고, 앞선 요청이 커밋한 뒤에야 INSERT·UPDATE에 도달해야 한다. 두 요청이 거의 같이 도착하는 2명 시나리오에서는 교착으로 한쪽이 죽어 중복이 안 생기고, 요청이 많아질수록 이런 타이밍이 늘어난다. 이 타이밍 설명은 결과와 일치하지만 요청별 커밋 시각까지 추적해 증명하지는 않았다.
+- **확인 방법:**
+  - 실패에 MySQL 에러 코드를 붙여 집계했다. 10명 × 5라운드, 2명 × 5라운드의 실패가 모두 1213이었다.
+  - `innodb_print_all_deadlocks=ON`으로 교착 기록을 읽었다. 대기 중인 트랜잭션이 모두 `schedule_seat` PRIMARY의 같은 행에 `lock mode S`를 가진 채 `lock_mode X ... waiting`이었고, 대기 쿼리는 `update schedule_seat ... where id=1`이었다. 행 값은 아직 `AVAILABLE`이었다.
+  - Hibernate SQL 로그로 한 스레드의 쿼리 순서를 확인했다 (위 순서).
+  - 서비스 SQL을 순서를 고정해 직접 실행했다. 실험 1(갱신 손실): T2가 AVAILABLE 스냅샷을 만든 뒤 T1이 예매·커밋하고, T2가 이어서 INSERT·UPDATE하면 두 UPDATE 모두 1행을 바꾸고 CONFIRMED가 2건이 된다. `and status='AVAILABLE'` 조건을 붙이면 T2의 UPDATE가 0행을 바꿔 손실을 알아챌 수 있다(실험은 0행이어도 커밋해서 2건이 남았다. 실제 코드는 이때 롤백해야 한다). 실험 2(교착): 두 트랜잭션이 모두 `reservation_seat`를 INSERT한 뒤 UPDATE하면 한쪽은 커밋, 한쪽은 1213이 된다.
+  - 환경: MySQL 8.4, `transaction_isolation=REPEATABLE-READ`, `innodb_deadlock_detect=ON`, `innodb_lock_wait_timeout=50`.
+- **해결 방향:** 두 원인을 각 방식이 어떻게 막는지가 비교의 기준이다 (아래는 분석에서 나온 예상이고, 각 이슈에서 측정으로 확인한다).
+
+  | 방식 | 갱신 손실 | 교착 (S → X) | 예상 |
+  |---|---|---|---|
+  | 비관적 락 (#40) | 막음. `FOR UPDATE`가 최신 값을 읽는다 | 막음. X를 먼저 잡아 업그레이드가 없다 | 중복 0, 교착 0, 대기 시간이 늘어남 |
+  | 낙관적 락 (#41) | 막음. UPDATE 조건에 version이 붙어 0행이면 예외 | **그대로 남음.** FK의 S 락 후 X 요구는 같다 | 중복 0, 교착 실패는 남을 수 있음. 409로 바꾸거나 재시도 필요 |
+  | Redis 분산락 (#43) | 막음. DB에 한 번에 한 요청만 들어간다 | 막음 | 중복 0, 교착 0. 락을 커밋 뒤에 풀어야 함 |
+- **배운 점:** `CannotAcquireLockException`은 이름만으로 원인을 알 수 없다. 에러 코드(1213/1205)와 교착 기록을 봐야 한다. 그리고 "중복 예매"와 "락 오류"는 한 문제의 두 얼굴이 아니라 따로 막아야 하는 별개의 문제다. 상태 변경 UPDATE에 조건이 없으면, 읽기가 맞아도 쓰기 시점에 상태를 다시 확인하지 않는다.
 
 ---
 
