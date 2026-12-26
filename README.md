@@ -287,6 +287,8 @@ curl http://localhost:8080/actuator/health   # {"status":"UP"}
 
 **테스트:** `./gradlew test` (Testcontainers가 MySQL 컨테이너를 띄우므로 Docker가 켜져 있어야 합니다)
 
+**부하 테스트:** k6 시나리오(같은 좌석에 몰림, 여러 좌석에 분산)와 실행 방법은 [docs/load-test.md](docs/load-test.md)에 있습니다 (#46).
+
 **DB 접속 정보 (로컬):** `localhost:3306` / DB `ticketing` / 계정 `ticketing` · `ticketing`
 3306 포트를 이미 쓰고 있으면 `MYSQL_PORT=3307 docker compose up -d`로 바꾸고, 실행 시 `DB_URL`을 같은 포트로 지정합니다.
 
@@ -335,6 +337,8 @@ EC2 생성부터 재배포·백업까지의 절차는 [docs/deploy.md](docs/depl
 | v1.1 Redis 분산락 (#43) | 같은 좌석 1개에 동시 2명 | 미측정 | 미측정 | 0/20 라운드 | 실패는 모두 `SEAT_ALREADY_RESERVED`, 교착 0. 라운드 소요 평균 90ms (첫 라운드에 Redisson 연결 비용 포함, 최대 462ms) |
 | v1.1 Redis 분산락 (#43) | 같은 좌석 1개에 동시 10명 | 미측정 | 미측정 | 0/20 라운드 | 실패는 모두 `SEAT_ALREADY_RESERVED`, 교착 0. 라운드 소요 평균 216ms |
 | v1.1 Redis 분산락 (#43) | 같은 좌석 1개에 동시 50명 | 미측정 | 미측정 | 0/20 라운드 | 실패는 모두 `SEAT_ALREADY_RESERVED`, 교착 0, `SEAT_BUSY` 0. 라운드 소요 평균 649ms (최대 971ms) |
+
+> TPS·p95는 k6로 잰다 (시나리오·수집 방법: [docs/load-test.md](docs/load-test.md), #46). 위 표의 "미측정"은 방식 비교(#44)에서 채운다.
 
 ### v1 중복 예매 재현 (#37)
 
