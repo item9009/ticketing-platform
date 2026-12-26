@@ -1,7 +1,7 @@
 // k6 공통 코드: 데이터 준비(setup)와 결과 분류. 시나리오는 hot-seat.js, spread.js.
 import http from 'k6/http';
 import { check, fail } from 'k6';
-import { Counter } from 'k6/metrics';
+import { Counter, Trend } from 'k6/metrics';
 
 export const BASE_URL = __ENV.BASE_URL || 'http://localhost:8080';
 const API = `${BASE_URL}/api/v1`;
@@ -31,6 +31,10 @@ export const outcomes = {
   other: new Counter('reserve_other'), // 그 외
 };
 
+// 예매 요청을 보낸 시각(epoch ms). 첫 요청~마지막 요청 구간으로 TPS를 구한다.
+// k6의 http_reqs rate는 setup()(회원 가입·BCrypt) 시간까지 나눈 값이라 부하 구간의 TPS보다 훨씬 낮게 나온다.
+const sentAt = new Trend('reserve_sent_at_ms');
+
 export function recordOutcome(res) {
   if (res.status === 201) {
     outcomes.ok.add(1);
@@ -44,6 +48,7 @@ export function recordOutcome(res) {
 }
 
 export function reserve(token, scheduleId, seatIds) {
+  sentAt.add(Date.now());
   const res = http.post(`${API}/reservations`, JSON.stringify({ scheduleId, scheduleSeatIds: seatIds }), {
     headers: { ...JSON_HEADERS, Authorization: `Bearer ${token}` },
     tags: { name: RESERVE_TAG },
@@ -147,16 +152,27 @@ export function metricValue(data, name, key) {
   return metric && metric.values && metric.values[key] !== undefined ? metric.values[key] : 0;
 }
 
+/** 부하가 걸린 구간(초). 첫 요청 시각부터 마지막 요청 시각까지. */
+function loadSeconds(data) {
+  return (metricValue(data, 'reserve_sent_at_ms', 'max') - metricValue(data, 'reserve_sent_at_ms', 'min')) / 1000;
+}
+
+function tps(data) {
+  const seconds = loadSeconds(data);
+  return seconds > 0 ? metricValue(data, tagged('http_reqs'), 'count') / seconds : 0;
+}
+
+const tagged = (name) => `${name}{name:${RESERVE_TAG}}`;
+
 /** 시나리오 결과를 한 블록으로 요약한다. README 11장 표에 옮길 값이다. */
 export function report(title, data, extra) {
   const count = (name) => metricValue(data, name, 'count');
-  const tagged = (name) => `${name}{name:${RESERVE_TAG}}`;
   const ok = count('reserve_ok');
   const lines = [
     `===== ${title} =====`,
     `예매 요청 수: ${count(tagged('http_reqs'))} (예매 성공 ${ok}, 이미 예약됨 ${count('reserve_seat_already_reserved')}, ` +
       `SEAT_BUSY ${count('reserve_seat_busy')}, 인원 한도 ${count('reserve_member_limit')}, 기타 ${count('reserve_other')})`,
-    `TPS: ${metricValue(data, tagged('http_reqs'), 'rate').toFixed(1)} req/s`,
+    `TPS: ${tps(data).toFixed(1)} req/s (첫 예매 요청~마지막 예매 요청 구간 ${(loadSeconds(data)).toFixed(1)}초)`,
     `응답 시간(ms): 평균 ${metricValue(data, tagged('http_req_duration'), 'avg').toFixed(1)} · ` +
       `p95 ${metricValue(data, tagged('http_req_duration'), 'p(95)').toFixed(1)} · 최대 ${metricValue(data, tagged('http_req_duration'), 'max').toFixed(1)}`,
     `예상 밖 실패율(5xx 등): ${(metricValue(data, tagged('http_req_failed'), 'rate') * 100).toFixed(2)}%`,
