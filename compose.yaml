@@ -1,4 +1,5 @@
 # 로컬 개발용 MySQL · Redis (Redis는 app.reservation.lock-strategy=redis 일 때만 쓴다, #43)
+# 모니터링(Prometheus·Grafana, #47)은 profile이라 따로 켠다: docker compose --profile monitoring up -d
 # 실행: docker compose up -d   /   종료: docker compose down   /   데이터까지 삭제: docker compose down -v
 services:
   mysql:
@@ -33,6 +34,38 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    container_name: ticketing-prometheus
+    profiles: ["monitoring"]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+    ports:
+      - "127.0.0.1:9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway" # Linux에서도 호스트의 앱에 접근
+
+  grafana:
+    image: grafana/grafana:12.1.0
+    container_name: ticketing-grafana
+    profiles: ["monitoring"]
+    depends_on:
+      - prometheus
+    environment:
+      # 로컬 전용. 포트도 이 PC에서만 열린다 (127.0.0.1).
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-local-dev-only}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_USERS_DEFAULT_THEME: light
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
 
 volumes:
   mysql-data:

@@ -32,6 +32,8 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    // 지표를 Prometheus 형식으로 내보낸다 (#47). 노출 여부는 management.endpoints 설정으로 정한다 (운영은 노출하지 않음).
+    implementation 'io.micrometer:micrometer-registry-prometheus'
 
     // Security · JWT (jjwt는 BOM에 없어 버전을 명시합니다)
     implementation 'org.springframework.boot:spring-boot-starter-security'

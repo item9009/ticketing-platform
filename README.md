@@ -292,6 +292,28 @@ curl http://localhost:8080/actuator/health   # {"status":"UP"}
 **DB 접속 정보 (로컬):** `localhost:3306` / DB `ticketing` / 계정 `ticketing` · `ticketing`
 3306 포트를 이미 쓰고 있으면 `MYSQL_PORT=3307 docker compose up -d`로 바꾸고, 실행 시 `DB_URL`을 같은 포트로 지정합니다.
 
+### 모니터링 대시보드 열기 (로컬 전용, #47)
+
+Prometheus·Grafana가 앱 지표(요청 수·p95·에러율, DB 커넥션 풀, JVM)를 보여 줍니다. 운영 서버에는 올리지 않습니다 (ADR-014).
+
+```bash
+# 1. 모니터링 컨테이너까지 함께 실행 (모니터링은 profile이라 따로 켭니다)
+docker compose --profile monitoring up -d
+
+# 2. 앱 실행 (로컬 프로필은 /actuator/prometheus 를 엽니다)
+./gradlew bootRun          # Windows: .\gradlew.bat bootRun
+```
+
+| 무엇 | 주소 | 확인 |
+|---|---|---|
+| Grafana 대시보드 | http://localhost:3000 | 왼쪽 메뉴 **Dashboards → 티켓팅 플랫폼 개요**. 로그인 없이 볼 수 있습니다 |
+| Prometheus | http://localhost:9090/targets | `ticketing-app`이 **UP**이면 수집 중입니다 |
+| 앱 지표 원본 | http://localhost:8080/actuator/prometheus | 지표 텍스트가 보이면 정상입니다 |
+
+- 패널에 데이터가 없으면 앱이 떠 있는지, 위 `targets`가 UP인지 먼저 확인합니다. 요청이 없는 구간은 p95 같은 패널이 비어 있는 것이 정상입니다.
+- 부하를 걸어 보려면 [docs/load-test.md](docs/load-test.md)의 k6를 실행하고, 대시보드 시간 범위를 "Last 5 minutes"로 줄입니다.
+- 모니터링만 끄기: `docker compose --profile monitoring stop prometheus grafana`. 상세: [docs/monitoring.md](docs/monitoring.md)
+
 ### Docker 이미지로 실행 (배포용)
 
 `Dockerfile`이 jar를 빌드해 JRE 이미지에 담습니다. 이미지는 `prod` 프로필로 실행되고, 시간대는 Asia/Seoul로 고정됩니다 (ADR-006).
@@ -390,6 +412,13 @@ EC2 생성부터 재배포·백업까지의 절차는 [docs/deploy.md](docs/depl
   | Redis 분산락 (#43) | 막음. DB에 한 번에 한 요청만 들어간다 | 막음 | 중복 0, 교착 0. 락을 커밋 뒤에 풀어야 함 → **#43에서 확인: 2·10·50명 × 20라운드 모두 중복 0·교착 0, 락은 `@Transactional` 바깥에서 잡고 커밋 뒤에 풂** |
 - **배운 점:** `CannotAcquireLockException`은 이름만으로 원인을 알 수 없다. 에러 코드(1213/1205)와 교착 기록을 봐야 한다. 그리고 "중복 예매"와 "락 오류"는 한 문제의 두 얼굴이 아니라 따로 막아야 하는 별개의 문제다. 상태 변경 UPDATE에 조건이 없으면, 읽기가 맞아도 쓰기 시점에 상태를 다시 확인하지 않는다.
 
+### k6의 TPS가 실제보다 훨씬 낮게 나옴 (#46, #47)
+- **증상:** k6 spread(동시 50명)가 "약 54 req/s"로 나왔고, 이 값이 낮은 이유를 DB 커넥션 풀(10개)로 추정해 문서에 적었다.
+- **원인:** k6의 `http_reqs` rate는 `setup()`(회원 가입·로그인 BCrypt, 수십 초)을 포함한 전체 실행 시간으로 나눈 값이다. 실제 부하는 마지막 10초 안에 몰려 있었다.
+- **확인 방법:** Prometheus에서 서버가 받은 요청 시계열(`rate(http_server_requests_seconds_count[6s])`)과 `process_cpu_usage`를 봤다. 앞 40초는 CPU 35%(BCrypt), 부하 구간은 초당 400건 이상이었다.
+- **해결:** 스크립트가 첫 예매 요청~마지막 예매 요청 구간으로 TPS를 계산한다. 같은 시나리오의 실제 값은 풀 10에서 199~209 req/s, 풀 50에서 419 req/s였다 ([docs/load-test.md](docs/load-test.md)).
+- **배운 점:** 측정 도구가 낸 숫자도 다른 쪽(서버 지표)과 대조해야 한다. 모니터링을 먼저 만들지 않았다면 틀린 해석("풀 때문에 54 req/s")이 그대로 남을 뻔했다. 풀이 병목이라는 결론 자체는 pending 40이라는 지표로 다시 확인했다.
+
 ---
 
 ## 13. ADR (아키텍처 결정 기록)
@@ -472,6 +501,13 @@ EC2 생성부터 재배포·백업까지의 절차는 [docs/deploy.md](docs/depl
 - **결정:** `compose.yaml`(로컬)과 Testcontainers에만 Redis를 둔다. `compose.prod.yaml`에는 추가하지 않고, 운영 기본값은 `pessimistic`을 유지한다. Redis 연결과 락 빈은 `app.reservation.lock-strategy=redis`일 때만 만들어져서, 기본 설정의 운영 앱은 Redis 없이 뜬다.
 - **이유:** 방식 비교(#44)와 부하 측정(#46)이 끝나기 전에는 운영에서 쓸 방식이 정해지지 않았다. 같은 서버에 메모리를 나눠 쓰는 컨테이너를 하나 더 두면 측정 조건도 흔들린다. 선택된 방식이 Redis라면 #44에서 이 결정을 바꾸고 운영에 올린다.
 - **함께 정한 것:** 락 대기는 DB 락 대기와 같은 5초, 응답은 같은 `SEAT_BUSY` 409. 락 유지 10초는 평소 예매 시간(수십 ms)보다 충분히 길게 잡았고, 만료를 늘려 주는 워치독은 쓰지 않았다(락이 영원히 남는 대신 만료 뒤 중복 위험이 있다는 점은 위 11장에 적었다).
+
+### ADR-014. 모니터링(Prometheus·Grafana)은 로컬에만 두고 운영 서버에는 올리지 않는다
+- **상황:** #47에서 지표 수집과 대시보드를 만든다. 운영 서버(EC2 t4g.small 2GB, ADR-012)에 올릴지 정해야 한다.
+- **결정:** `compose.yaml`의 `monitoring` profile(로컬)에만 두고, 운영 프로필은 `/actuator/prometheus`를 노출하지 않는다 (`health`만). 운영 서버에는 Prometheus·Grafana를 올리지 않는다.
+- **이유:** 이미 앱 + MySQL이 2GB에서 메모리를 나눠 쓴다 (MySQL 640MB 제한). Prometheus·Grafana를 더하면 방식 비교 측정의 조건이 흔들리고, 운영은 데모 계정만 쓰는 HTTP 서버라 상시 관측의 이득이 작다. 지표 엔드포인트를 인증 없이 공개하는 것도 피한다.
+- **대시보드 보관:** 대시보드는 JSON 파일(`monitoring/grafana/dashboards/`)로 저장소에 두고 provisioning으로 자동 로드한다. 화면에서 고친 것은 사라지므로 JSON을 고치고 PR에 남긴다.
+- **다시 정할 때:** 운영에서 장애 원인을 사후에 봐야 할 일이 생기면, 별도 인스턴스나 매니지드 서비스로 분리해 검토한다.
 
 ---
 
