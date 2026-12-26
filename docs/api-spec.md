@@ -401,6 +401,7 @@ Spring 6부터 기본 지원하는 **RFC 9457 Problem Details** 형식을 따르
 
 - 동시 요청은 6번에서 좌석 행을 잠가(비관적 락, #40) 한 요청씩 처리합니다. 먼저 잠근 요청이 커밋한 뒤에야 다음 요청이 읽으므로, 나중 요청은 8번에서 `SEAT_ALREADY_RESERVED`가 됩니다. 락 방식은 `app.reservation.lock-strategy`로 바꿀 수 있고 `none`이면 중복 예매가 생깁니다 (ADR-002, 방식 비교는 #44).
 - `optimistic`이면 락 없이 읽고, 9번에서 읽은 `version`과 같을 때만 좌석을 바꿉니다(`schedule_seat.version`). 그 사이 다른 요청이 같은 좌석을 바꿨다면 재시도하지 않고 `SEAT_ALREADY_RESERVED`로 실패합니다 (#41).
+- `redis`이면 요청이 트랜잭션을 시작하기 전에 좌석별 Redis 락(좌석 id 순)을 잡고, 커밋이 끝난 뒤에 풉니다. DB에서는 잠그지 않습니다 (#43).
 - 락을 5초 안에 얻지 못하거나 교착으로 롤백되면 `SEAT_BUSY` 409입니다. 서버 오류가 아니라 잠시 뒤 다시 시도하면 성공할 수 있는 상태입니다.
 - 가격은 요청에서 받지 않고 서버에서 등급 가격으로 계산해 `reservation_seat.price`에 스냅샷으로 저장합니다.
 - 상태는 즉시 `CONFIRMED` (P5). 4개월차에 `PENDING`으로 바뀌면 응답의 `status`만 달라지고 URL은 그대로 둡니다.

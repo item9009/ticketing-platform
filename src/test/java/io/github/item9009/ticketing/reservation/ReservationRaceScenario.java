@@ -24,14 +24,14 @@ import io.github.item9009.ticketing.performance.domain.Schedule;
 import io.github.item9009.ticketing.performance.domain.ScheduleSeat;
 import io.github.item9009.ticketing.performance.domain.SeatGrade;
 import io.github.item9009.ticketing.reservation.dto.ReservationRequest;
-import io.github.item9009.ticketing.reservation.service.ReservationService;
+import io.github.item9009.ticketing.reservation.service.ReservationFacade;
 import jakarta.persistence.EntityManager;
 
 /**
  * 같은 좌석 하나에 N명이 동시에 예매를 요청하는 시나리오 (#37).
  *
  * <p>2개월차에 해결 방식(비관적 락·낙관적 락·분산락·DB 제약)을 바꿔 끼우며 같은 조건으로 비교할 수 있도록,
- * 요청은 {@link ReservationService#reserve}를 직접 호출하고 결과 집계는 DB에 실제 반영된 값으로만 합니다.
+ * 요청은 {@link ReservationFacade#reserve}를 직접 호출하고 결과 집계는 DB에 실제 반영된 값으로만 합니다.
  * 데이터는 실제로 커밋하므로 끝나면 {@link #cleanUp()}으로 지웁니다.
  */
 class ReservationRaceScenario {
@@ -55,7 +55,7 @@ class ReservationRaceScenario {
         }
     }
 
-    private final ReservationService reservationService;
+    private final ReservationFacade reservationService;
     private final TransactionTemplate tx;
     private final JdbcTemplate jdbc;
     private final EntityManager em;
@@ -63,7 +63,7 @@ class ReservationRaceScenario {
     private final List<Long> memberIds = new ArrayList<>();
     private final List<Long> performanceIds = new ArrayList<>();
 
-    ReservationRaceScenario(ReservationService reservationService, TransactionTemplate tx, JdbcTemplate jdbc,
+    ReservationRaceScenario(ReservationFacade reservationService, TransactionTemplate tx, JdbcTemplate jdbc,
             EntityManager em) {
         this.reservationService = reservationService;
         this.tx = tx;
