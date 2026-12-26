@@ -181,7 +181,6 @@ erDiagram
         varchar(10) seat_row "열"
         int seat_number "좌석 번호"
         varchar(20) status "좌석 상태 (AVAILABLE, RESERVED)"
-        bigint version "낙관적 락 버전 (V2, 예매할 때마다 1 증가)"
         datetime created_at "생성일시"
         datetime updated_at "수정일시"
     }
@@ -245,7 +244,7 @@ erDiagram
 
 | 시점 | 추가 대상 | 용도 |
 |---|---|---|
-| 2개월차 | `schedule_seat.version` | 낙관적 락 (#41에서 V2로 추가함) |
+| 2개월차 | ~~`schedule_seat.version`~~ | 낙관적 락 (#41에서 V2로 추가, 비교 후 선택하지 않아 #44에서 V3로 제거) |
 | 시점 미정 | 리프레시 토큰 (Redis) | 로그인 유지 (→ ADR-005) |
 | 4개월차 | `PENDING`·`EXPIRED` 상태, 좌석 점유 만료 일시 | 결제 대기 중 좌석 임시 점유 |
 | 4개월차 | 결제 테이블 | 결제 상태 머신, 멱등성 키 |
@@ -268,7 +267,7 @@ erDiagram
 **필요한 것:** JDK 21, Docker Desktop
 
 ```bash
-# 1. 로컬 MySQL 실행 (Asia/Seoul, utf8mb4). Redis도 함께 뜨지만 RESERVATION_LOCK_STRATEGY=redis 일 때만 쓴다
+# 1. 로컬 MySQL 실행 (Asia/Seoul, utf8mb4)
 docker compose up -d
 
 # 2. 애플리케이션 실행 (Flyway가 스키마를 자동 생성)
@@ -374,7 +373,9 @@ EC2 생성부터 재배포·백업까지의 절차는 [docs/deploy.md](docs/depl
 
 ### Redis 분산락 (#43)
 
-`ReservationRedisLockConcurrencyTest`로 같은 조건(Testcontainers MySQL 8.4, 풀 60, 2·10·50명 × 20라운드)에서 잰다. Redis는 Testcontainers `redis:7.4`, 로컬 PC 한 대에서 앱·MySQL·Redis가 함께 돈다.
+> 이 방식은 #44에서 선택하지 않아 코드와 Redis 구성을 지웠다 (ADR-015). 비교 당시 코드는 태그 `lock-comparison`에 있다. 아래는 구현 당시의 JUnit 측정 기록이다.
+
+`ReservationRedisLockConcurrencyTest`(삭제됨)로 같은 조건(Testcontainers MySQL 8.4, 풀 60, 2·10·50명 × 20라운드)에서 잰다. Redis는 Testcontainers `redis:7.4`, 로컬 PC 한 대에서 앱·MySQL·Redis가 함께 돈다.
 
 - **정합성:** 모든 라운드에서 성공 1건, CONFIRMED 1건, 중복 0, 교착 0. 실패는 전부 `SEAT_ALREADY_RESERVED`(정상 응답)이고 `SEAT_BUSY`(락 대기 초과)는 없었다.
 - **지연 (라운드 소요 평균):** 2명 90ms · 10명 216ms · 50명 649ms. 같은 조건의 비관적 락(32 · 56 · 159ms)보다 느리다. 요청 하나가 락 획득(Redis) → 트랜잭션(MySQL) → 락 해제(Redis)를 직렬로 거치고, 락 대기자는 앞 요청이 풀 때 Redis가 보내는 알림을 받아 깨어나기 때문이다. 이 원인은 코드에서 추정한 것이고 계측으로 나눠 보지는 않았다. 50명 라운드는 20회가 다 끝나는 데 약 13초 걸렸다.
@@ -411,6 +412,7 @@ EC2 생성부터 재배포·백업까지의 절차는 [docs/deploy.md](docs/depl
 - **경합 때의 지연(hot-seat p95):** 낙관적 락(133) < 비관적 락(197) < Redis(522). 낙관적 락이 빠른 것은 실패를 기다리지 않고 바로 돌려주기 때문이고, Redis는 락 획득·해제 왕복이 직렬로 더해져 비관적 락보다 약 2.6배 느렸다 (JUnit 라운드 소요 649ms 대 159ms와 같은 방향).
 - **평소 처리량(spread):** 방식 사이의 차이(216~252 req/s)가 같은 방식의 실행 간 차이(최대 약 60 req/s)보다 작아서, **차이가 있다고 말할 수 없다.** 네 방식 모두 풀 pending이 40까지 올라 커넥션 풀(10)이 병목이었고, 락 방식의 비용은 그 뒤에 가려졌다 (#47). Redis 3회차(90 req/s, p95 1,485ms)는 원인을 확인하지 못한 이상치다. 측정 중 PC에서 다른 작업을 했을 가능성이 있어 노이즈로 보고, 중앙값만 썼다.
 - **풀 압박(hot-seat):** 풀 active 최대는 비관적 락 6, 낙관적·Redis 4, pending은 모두 0이었다. 동시 50명이 한 좌석에 몰리는 정도로는 비관적 락도 풀을 포화시키지 않았다. "Redis는 커넥션을 쥐지 않고 기다린다"는 이점은 이 부하에서 드러나지 않았다.
+- **재현:** 이 비교는 네 방식이 모두 들어 있는 태그 `lock-comparison`에서 `k6/compare.ps1 -Strategies none,pessimistic,optimistic,redis`로 다시 돌릴 수 있다 ([docs/load-test.md](docs/load-test.md)). 이후 낙관적 락·Redis 코드는 지웠다.
 - **측정하지 않은 것:** 동시 50명보다 큰 부하, 앱 인스턴스가 여러 대인 경우, 풀 크기에 따른 차이. 위 결론은 이 범위에서만 유효하다.
 
 ## 12. 트러블슈팅
@@ -471,7 +473,7 @@ EC2 생성부터 재배포·백업까지의 절차는 [docs/deploy.md](docs/depl
 - **원인 (#45):** 교착(S → X 락 업그레이드)과 갱신 손실이 따로 있다. [12장 트러블슈팅](#12-트러블슈팅)에 기록했다.
 - **적용 (#43):** `redis`는 요청이 트랜잭션을 열기 전에 좌석별 Redisson 락(`lock:schedule-seat:{id}`, id 오름차순)을 잡고 커밋이 끝난 뒤에 푼다 (`ReservationFacade` → `SeatLock` → `ReservationService`). 락 대기 5초(`app.reservation.lock-wait`)를 넘기면 409 `SEAT_BUSY`, 락 유지는 최대 10초(`lock-lease`)다. 락 안의 DB 쿼리는 `none`과 같고, 락이 중복을 막는다. 수치는 [11장](#redis-분산락-43). 운영 서버에 Redis를 올릴지는 ADR-013.
 - **적용 (#41):** `optimistic`은 `schedule_seat.version`(V2)을 읽어 두었다가 `UPDATE ... WHERE id=? AND version=?`가 0행이면 재시도 없이 `SEAT_ALREADY_RESERVED`로 실패시킨다. JPA `@Version`은 모든 방식의 UPDATE에 버전 조건을 붙여 `none`·`pessimistic`과 비교할 수 없어 쓰지 않고, 버전 UPDATE를 직접 작성했다. 중복은 0이 되지만 교착 실패는 그대로 남아, 비관적 락처럼 성공 한 명 외에 정상 응답(409)만 돌려주지는 못한다.
-- **적용 (#40):** 락은 `app.reservation.lock-strategy`(`pessimistic` 기본, `none`)로 고른다. 비관적 락은 좌석 행을 id 순으로 `FOR UPDATE` 잠그고, 락 대기는 5초(`innodb_lock_wait_timeout`)까지 기다린 뒤 409 `SEAT_BUSY`로 응답한다. 낙관적 락·Redis 분산락도 같은 설정으로 추가하고, 최종 선택은 #44에서 ADR로 남긴다.
+- **적용 (#40):** 락은 `app.reservation.lock-strategy`(`pessimistic` 기본, `none`)로 고른다. 비관적 락은 좌석 행을 id 순으로 `FOR UPDATE` 잠그고, 락 대기는 5초(`innodb_lock_wait_timeout`)까지 기다린 뒤 409 `SEAT_BUSY`로 응답한다. 낙관적 락·Redis 분산락도 같은 설정으로 추가해 비교했고, 최종 선택은 ADR-015다 (선택하지 않은 두 방식은 #44에서 지웠다).
 
 ### ADR-003. MVP에서는 DB FK 제약을 건다
 - **결정:** 연관관계 컬럼에 FK 제약을 건다.
@@ -533,6 +535,7 @@ EC2 생성부터 재배포·백업까지의 절차는 [docs/deploy.md](docs/depl
 - **결정:** `compose.yaml`(로컬)과 Testcontainers에만 Redis를 둔다. `compose.prod.yaml`에는 추가하지 않고, 운영 기본값은 `pessimistic`을 유지한다. Redis 연결과 락 빈은 `app.reservation.lock-strategy=redis`일 때만 만들어져서, 기본 설정의 운영 앱은 Redis 없이 뜬다.
 - **이유:** 방식 비교(#44)와 부하 측정(#46)이 끝나기 전에는 운영에서 쓸 방식이 정해지지 않았다. 같은 서버에 메모리를 나눠 쓰는 컨테이너를 하나 더 두면 측정 조건도 흔들린다. 선택된 방식이 Redis라면 #44에서 이 결정을 바꾸고 운영에 올린다.
 - **함께 정한 것:** 락 대기는 DB 락 대기와 같은 5초, 응답은 같은 `SEAT_BUSY` 409. 락 유지 10초는 평소 예매 시간(수십 ms)보다 충분히 길게 잡았고, 만료를 늘려 주는 워치독은 쓰지 않았다(락이 영원히 남는 대신 만료 뒤 중복 위험이 있다는 점은 위 11장에 적었다).
+- **변경 (#44):** ADR-015에서 Redis 분산락을 선택하지 않아 compose·테스트·의존성에서도 Redis를 지웠다. 이 ADR의 "운영에 올리지 않는다"는 결론은 그대로이고, Redis는 리프레시 토큰이나 3개월차 대기열에서 필요해질 때 다시 도입한다.
 
 ### ADR-014. 모니터링(Prometheus·Grafana)은 로컬에만 두고 운영 서버에는 올리지 않는다
 - **상황:** #47에서 지표 수집과 대시보드를 만든다. 운영 서버(EC2 t4g.small 2GB, ADR-012)에 올릴지 정해야 한다.
@@ -552,7 +555,7 @@ EC2 생성부터 재배포·백업까지의 절차는 [docs/deploy.md](docs/depl
   - 비관적 락은 추가 구성요소 없이 DB 하나로 끝나고, 응답이 가장 단순하다.
 - **대가:** 락을 쥔 동안 DB 커넥션을 점유하므로, 한 좌석에 수백 명 이상이 몰리면 풀이 포화될 수 있다. 이 규모는 측정하지 못했다.
 - **다시 정할 때:** (1) 동시 접속이 수백 명 이상으로 늘어 hot-seat에서 풀 pending이 쌓이거나, (2) 앱 인스턴스를 여러 대로 늘려 DB 밖의 조율이 필요하거나, (3) 3개월차 대기열 도입으로 DB로 들어오는 요청 수를 앞단에서 제한하는 구조가 되면 Redis를 다시 비교한다.
-- **선택하지 않은 방식의 코드:** 정리 방법은 별도로 정한다 (아래 진행 상황 참고). `none`은 비교 기준선이라 남긴다.
+- **선택하지 않은 방식의 코드 (#44):** 비교가 재현되도록 태그 `lock-comparison`을 남기고, 낙관적 락(`reserveIfVersionMatches`, `schedule_seat.version` 컬럼은 V3로 제거)과 Redis 분산락(`ReservationFacade`, `SeatLock`, Redisson 의존성, compose의 Redis)을 지웠다. `none`은 비교 기준선이라 남긴다 (`app.reservation.lock-strategy`는 `pessimistic`·`none` 두 가지).
 
 ---
 
@@ -572,3 +575,6 @@ EC2 생성부터 재배포·백업까지의 절차는 [docs/deploy.md](docs/depl
 - [x] 클라우드 배포 (AWS EC2 한 대 + Docker Compose, ADR-012)
 - [x] Swagger UI 공개 (springdoc)
 - [x] 1개월차 회고 → [docs/retrospective/month-1.md](docs/retrospective/month-1.md)
+- [x] 2개월차: 중복 예매 재현 → 원인 분석 → 비관적 락·낙관적 락·Redis 분산락 비교 → 비관적 락 선택 (ADR-015)
+- [x] 2개월차: k6 부하 테스트 시나리오 → [docs/load-test.md](docs/load-test.md)
+- [x] 2개월차: Prometheus·Grafana 모니터링 (로컬 전용) → [docs/monitoring.md](docs/monitoring.md)
