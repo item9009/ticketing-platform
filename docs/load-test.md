@@ -1,0 +1,83 @@
+# 부하 테스트 (k6)
+
+2개월차 락 방식 비교(#44)에 쓰는 부하 시나리오입니다. JUnit 동시성 테스트(`ReservationConcurrencyTestBase`)는 **정합성**(중복 0)을 라운드로 확인하고, k6는 **처리량과 응답 시간**(TPS, p95)을 HTTP로 잽니다.
+
+## 시나리오
+
+| 파일 | 상황 | 보는 것 |
+|---|---|---|
+| `k6/hot-seat.js` | 회원 `VUS`(기본 50)명이 같은 순간에 같은 좌석 하나를 예매하고, 1초(`SLOT_MS`) 뒤 다음 좌석으로 넘어간다. `ROUNDS`(기본 20)개 좌석 | 경합 때의 p95, 실패 사유(`SEAT_ALREADY_RESERVED`·`SEAT_BUSY`), 중복 예매 |
+| `k6/spread.js` | `SEATS`(기본 1,000)개 좌석을 서로 다른 좌석으로 `VUS`명이 나눠 예매. 경합 없음 | 평소 처리량(TPS)과 p95. 락 방식이 비용만 얼마나 더하는지 |
+
+- 좌석 하나에 성공은 정확히 1건이어야 합니다. `hot-seat`의 기대값은 "성공 = RESERVED 좌석 = `ROUNDS`".
+- `hot-seat`의 TPS는 `SLOT_MS`가 정하는 속도(좌석당 1초)에 묶여 있어 처리량 지표로 쓰지 않습니다. 이 시나리오의 지표는 p95와 실패 사유입니다. 처리량은 `spread`로 봅니다.
+- 회원은 한 회차에서 4석까지만 예매할 수 있어서(P3) `spread`는 좌석 4개마다 회원 1명을 씁니다. 그래서 `RESERVATION_MEMBER_LIMIT_EXCEEDED`가 나오면 시나리오 설계 오류입니다 (요약의 "인원 한도").
+
+## 흐름과 토큰
+
+각 스크립트의 `setup()`(측정 시간에 포함되지 않음)이 아래를 합니다.
+
+1. 관리자 로그인 (`ADMIN_EMAIL`, `ADMIN_PASSWORD` 환경 변수. 서버를 띄울 때 쓴 계정)
+2. 공연 등록 → `OPEN` → 회차·좌석 등록 (제목 `k6-<실행 id>`, 예매는 이미 열려 있고 회차는 일주일 뒤)
+3. 회원 가입·로그인을 병렬로 반복해 **토큰을 미리 발급**해 둡니다. BCrypt(가입·로그인)가 느려서 예매 측정에 섞이지 않게 하려는 것이고, VU는 자기 번호(`__VU`)의 토큰만 씁니다. 토큰 유효 시간은 1시간이라 시나리오 중에 만료되지 않습니다.
+
+실행할 때마다 새 공연·회원을 만들기 때문에 같은 DB에 여러 번 돌려도 서로 영향이 없습니다. 쌓인 데이터는 `docker compose down -v`로 지웁니다.
+
+## 실행 방법 (Windows, k6는 Docker로)
+
+k6를 설치하지 않고 `grafana/k6` 이미지를 씁니다. 서버는 호스트에서 `bootRun`으로 띄우고, k6 컨테이너는 `host.docker.internal`로 접근합니다.
+
+```powershell
+# 1. DB (락 방식이 redis일 때는 Redis도 함께 뜬다)
+docker compose up -d
+
+# 2. 서버: 관리자 계정과 락 방식을 지정하고, SQL 로그는 끈다 (측정을 방해한다)
+$env:ADMIN_EMAIL='admin@example.com'; $env:ADMIN_PASSWORD='<관리자 비밀번호>'
+$env:RESERVATION_LOCK_STRATEGY='pessimistic'     # none | pessimistic | optimistic | redis
+$env:LOGGING_LEVEL_ORG_HIBERNATE_SQL='info'
+.\gradlew.bat bootRun
+
+# 3. k6 (다른 터미널)
+docker run --rm -v "${PWD}/k6:/scripts" `
+  -e BASE_URL=http://host.docker.internal:8080 `
+  -e ADMIN_EMAIL=admin@example.com -e ADMIN_PASSWORD='<관리자 비밀번호>' `
+  grafana/k6 run --quiet /scripts/hot-seat.js          # 또는 spread.js
+```
+
+옵션 환경 변수: `VUS`(동시 사용자), `ROUNDS`·`SLOT_MS`(hot-seat), `SEATS`(spread, 4의 배수), `BASE_URL`, `MEMBER_PASSWORD`. 값은 `-e NAME=값`으로 넘깁니다. k6가 로컬에 설치돼 있다면 `k6 run -e ... k6/hot-seat.js`로 같습니다.
+
+## 수집하는 값
+
+요약 맨 끝에 한 블록으로 나옵니다. 준비 단계의 요청(로그인 등)은 빼고 **예매 요청만** 집계합니다.
+
+| 값 | 어떻게 구하나 |
+|---|---|
+| TPS | 예매 요청 수 ÷ 시나리오 시간 (`http_reqs`) |
+| p95 | 예매 요청의 `http_req_duration` p(95) |
+| 실패율 | 5xx·401·400 같은 예상 밖 응답의 비율 (`http_req_failed`). 201(성공)과 409(좌석 경합)는 정상 응답으로 센다. 1% 이상이면 k6가 실패로 끝난다 |
+| 실패 사유 | 409의 `code`로 나눈 건수: `SEAT_ALREADY_RESERVED`, `SEAT_BUSY`(락 대기 초과·교착), 인원 한도, 기타 |
+| 중복 예매 | 시나리오가 끝나면 좌석 배치도 API(P4)로 RESERVED 좌석 수를 읽는다. **성공 응답 수 − RESERVED 좌석 수**가 초과 성공(중복) 건수다 |
+
+중복 건수는 DB로도 확인할 수 있습니다 (`k6/duplicates.sql`). 락 없는 `none`으로 돌린 첫 실행에서 k6 요약의 초과 성공 19건과 이 쿼리의 추가 예매 합계 19건(중복 좌석 16개)이 같았습니다.
+
+```powershell
+docker exec -i ticketing-mysql mysql -uticketing -pticketing ticketing < k6/duplicates.sql
+```
+
+## 측정할 때 맞춰야 하는 조건
+
+- 서버·MySQL·Redis·k6가 같은 PC에서 돕니다. 절대 수치보다 **같은 조건에서 방식을 바꿔 비교**하는 용도입니다. 방식 사이에는 서버만 다시 띄우고, 사용자 수·좌석 수·SQL 로그 설정은 그대로 둡니다.
+- Hibernate SQL 로그(`org.hibernate.SQL: debug`)가 기본으로 켜져 있어서 끄고 잽니다. 같은 서버에서 spread를 껐을 때와 켰을 때 비교하면 TPS는 비슷했고(53.1 → 53.6 req/s) p95만 358ms에서 298ms로 줄었습니다.
+- DB 커넥션 풀은 Hikari 기본(10개)입니다. 방식을 비교하는 동안 바꾸지 않습니다. 바꾸면 함께 기록합니다.
+
+## 첫 실행 결과 (스크립트 확인용, 방식 비교는 #44)
+
+로컬 PC 한 대, 풀 10, 동시 50명. SQL 로그는 표에 적은 행만 켠 상태입니다.
+
+| 시나리오 | 락 방식 | 결과 |
+|---|---|---|
+| hot-seat 50명 × 20좌석 | none (SQL 로그 끔) | 성공 39건·RESERVED 20개 → **중복 19건**, `SEAT_BUSY`(교착) 190건 |
+| hot-seat 50명 × 20좌석 | pessimistic (SQL 로그 켬) | 성공 20·RESERVED 20 → 중복 0, 이미 예약됨 980, p95 224ms |
+| spread 1,000좌석 | pessimistic (SQL 로그 끔) | 성공 1,000, 실패 0, 53.6 req/s, p95 298ms |
+
+`spread`가 50 VU로 약 54 req/s에 머문 이유는 확인하지 않았습니다 (풀 10개와 요청당 DB 시간이 원인일 수 있다는 가설뿐). 방식 비교 전에 모니터링(#47)으로 병목을 먼저 봅니다.
