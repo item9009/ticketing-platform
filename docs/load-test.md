@@ -46,6 +46,18 @@ docker run --rm -v "${PWD}/k6:/scripts" `
 
 옵션 환경 변수: `VUS`(동시 사용자), `ROUNDS`·`SLOT_MS`(hot-seat), `SEATS`(spread, 4의 배수), `BASE_URL`, `MEMBER_PASSWORD`. 값은 `-e NAME=값`으로 넘깁니다. k6가 로컬에 설치돼 있다면 `k6 run -e ... k6/hot-seat.js`로 같습니다.
 
+## 방식 비교 자동 실행 (`k6/compare.ps1`, #44)
+
+방식(`none`·`pessimistic`·`optimistic`·`redis`)마다 서버를 `java -jar`로 새로 띄우고, 워밍업(결과 버림) 뒤 hot-seat·spread를 각 3회 돌려 중앙값을 낸다. 실행 사이에는 `k6/cleanup.sql`로 k6가 만든 데이터를 지워 뒤에 도는 방식이 불리해지지 않게 한다. 결과 원본은 `k6/results/<시각>/`(git 제외)에 남는다. 전체는 30분 안팎 걸리고, 그동안 PC를 다른 일에 쓰면 값이 흔들린다.
+
+```powershell
+docker compose up -d                        # MySQL, Redis (Prometheus·Grafana까지 켜 두면 풀 지표도 요약에 들어간다)
+$env:ADMIN_EMAIL='admin@example.com'; $env:ADMIN_PASSWORD='<관리자 비밀번호>'
+.\k6\compare.ps1                            # 옵션: -Strategies pessimistic,redis -Runs 1 -PoolSize 10 -Vus 50
+```
+
+결과 표와 해석은 README 11장 "락 방식 비교 (#44)".
+
 ## 수집하는 값
 
 요약 맨 끝에 한 블록으로 나옵니다. 준비 단계의 요청(로그인 등)은 빼고 **예매 요청만** 집계합니다.

@@ -22,3 +22,6 @@ Thumbs.db
 # 환경 변수·비밀 값
 .env
 *.env
+
+# k6 측정 결과 원본 (compare.ps1이 만든다, #44)
+k6/results/
