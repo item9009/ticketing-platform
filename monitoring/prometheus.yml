@@ -1,0 +1,9 @@
+# 로컬 모니터링용 Prometheus 설정 (#47). 앱은 호스트에서 bootRun으로 돌고, 컨테이너가 host.docker.internal로 접근한다.
+global:
+  scrape_interval: 2s # k6 실행이 수십 초라 촘촘하게 수집한다
+
+scrape_configs:
+  - job_name: ticketing-app
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["host.docker.internal:8080"]

@@ -57,7 +57,19 @@ management:
   endpoints:
     web:
       exposure:
-        include: health
+        # prometheus는 로컬 모니터링용(#47). 운영(prod 프로필)은 health만 노출한다 (ADR-014)
+        include: health,prometheus
+  metrics:
+    distribution:
+      # p95를 Prometheus에서 계산할 수 있게 요청 시간을 구간(bucket)으로 내보낸다
+      percentiles-histogram:
+        http.server.requests: true
+
+server:
+  tomcat:
+    # 톰캣 스레드 사용량(tomcat_threads_busy)을 지표로 낸다. 요청이 스레드에서 막히는지 볼 때 쓴다
+    mbeanregistry:
+      enabled: true
 
 logging:
   level:

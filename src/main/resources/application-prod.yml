@@ -10,6 +10,13 @@ spring:
       hibernate:
         format_sql: false
 
+management:
+  endpoints:
+    web:
+      exposure:
+        # 모니터링 지표는 운영 서버에 노출하지 않는다 (ADR-014)
+        include: health
+
 logging:
   level:
     # 로컬처럼 모든 SQL을 남기면 로그가 너무 많아집니다.
