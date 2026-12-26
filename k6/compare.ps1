@@ -1,15 +1,16 @@
 ﻿<#
 락 방식 비교 측정 자동화 (#44). 방식마다 서버를 새로 띄우고, 같은 k6 시나리오를 여러 번 돌려 중앙값을 낸다.
 
-  사전 조건: docker compose up -d (MySQL, redis 방식이면 Redis도), 8080 포트가 비어 있을 것
+  사전 조건: docker compose up -d (MySQL), 8080 포트가 비어 있을 것
+  참고:      optimistic·redis 방식은 #44에서 코드를 지웠다. 네 방식 비교는 태그 lock-comparison에서 한다 (docs/load-test.md).
   환경 변수: ADMIN_EMAIL, ADMIN_PASSWORD (서버에 만들 관리자 계정이자 k6가 로그인할 계정)
-  실행 예:   .\k6\compare.ps1                       # 4가지 방식 x 2가지 시나리오 x 3회
-             .\k6\compare.ps1 -Strategies pessimistic,redis -Runs 1
+  실행 예:   .\k6\compare.ps1                       # 2가지 방식 x 2가지 시나리오 x 3회
+             .\k6\compare.ps1 -Strategies pessimistic -Runs 1
 
   결과: k6\results\<시각>\ 에 실행별 원본(.txt)과 summary.md (이 폴더는 git에 올리지 않는다)
 #>
 param(
-    [string[]]$Strategies = @('none', 'pessimistic', 'optimistic', 'redis'),
+    [string[]]$Strategies = @('none', 'pessimistic'),
     [string[]]$Scenarios = @('hot-seat', 'spread'),
     [int]$Runs = 3,
     [int]$PoolSize = 10,

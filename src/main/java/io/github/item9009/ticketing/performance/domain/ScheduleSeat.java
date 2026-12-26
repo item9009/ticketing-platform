@@ -49,14 +49,6 @@ public class ScheduleSeat extends BaseTimeEntity {
     @Column(length = 20, nullable = false)
     private SeatStatus status;
 
-    /**
-     * 낙관적 락용 버전 (#41). JPA {@code @Version}을 쓰면 모든 방식의 UPDATE에 버전 조건이 붙어 락 없음·비관적 락과
-     * 비교할 수 없어서, 낙관적 락 방식에서만 {@code ScheduleSeatRepository#reserveIfVersionMatches}로 비교·증가시킨다.
-     * 엔티티를 저장할 때는 건드리지 않는다.
-     */
-    @Column(nullable = false, updatable = false)
-    private long version;
-
     private ScheduleSeat(Schedule schedule, SeatGrade seatGrade, String section, String seatRow, int seatNumber) {
         this.schedule = schedule;
         this.seatGrade = seatGrade;
