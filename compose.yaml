@@ -1,4 +1,4 @@
-# 로컬 개발용 MySQL
+# 로컬 개발용 MySQL · Redis (Redis는 app.reservation.lock-strategy=redis 일 때만 쓴다, #43)
 # 실행: docker compose up -d   /   종료: docker compose down   /   데이터까지 삭제: docker compose down -v
 services:
   mysql:
@@ -19,6 +19,17 @@ services:
       - mysql-data:/var/lib/mysql
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7.4
+    container_name: ticketing-redis
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 20

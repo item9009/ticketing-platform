@@ -65,6 +65,8 @@ public class ReservationService {
      * {@code pessimistic}이면 6번에서 좌석 행을 잠가 확인부터 변경·커밋까지를 한 요청씩 처리합니다. (#40)
      * {@code optimistic}이면 읽은 version과 같을 때만 좌석을 바꾸고, 다르면 다른 요청이 먼저 바꾼 것이므로
      * 재시도 없이 SEAT_ALREADY_RESERVED로 실패시킵니다. (#41)
+     * {@code redis}이면 이 메서드를 부르기 전에 {@link ReservationFacade}가 좌석 락을 잡고, 이 메서드는 락 없는
+     * {@code none}과 같은 쿼리를 보냅니다. 락은 이 트랜잭션이 커밋된 뒤에 풀립니다. (#43)
      */
     @Transactional
     public ReservationResponse reserve(Long memberId, ReservationRequest request) {
@@ -124,7 +126,8 @@ public class ReservationService {
     private List<ScheduleSeat> findSeats(Long scheduleId, List<Long> seatIds) {
         return switch (properties.lockStrategy()) {
             // 낙관적 락도 읽을 때는 잠그지 않는다. 충돌은 UPDATE의 버전 비교로 알아낸다. (#41)
-            case NONE, OPTIMISTIC -> scheduleSeatRepository.findWithGradeByScheduleIdAndIdIn(scheduleId, seatIds);
+            // 분산락도 DB에서는 잠그지 않는다. 락은 트랜잭션 바깥에서 이미 잡혀 있다. (#43)
+            case NONE, OPTIMISTIC, REDIS -> scheduleSeatRepository.findWithGradeByScheduleIdAndIdIn(scheduleId, seatIds);
             // 잠금은 id 순이라 응답용으로 다시 정렬한다. 등급(가격)은 지연 로딩으로 읽는다.
             case PESSIMISTIC -> scheduleSeatRepository.findForUpdateByScheduleIdAndIdIn(scheduleId, seatIds).stream()
                     .sorted(SEAT_ORDER)

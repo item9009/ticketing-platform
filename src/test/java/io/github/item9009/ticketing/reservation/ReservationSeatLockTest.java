@@ -36,7 +36,7 @@ import io.github.item9009.ticketing.global.security.JwtProvider;
 import io.github.item9009.ticketing.member.domain.Role;
 import io.github.item9009.ticketing.reservation.ReservationRaceScenario.Fixture;
 import io.github.item9009.ticketing.reservation.dto.ReservationRequest;
-import io.github.item9009.ticketing.reservation.service.ReservationService;
+import io.github.item9009.ticketing.reservation.service.ReservationFacade;
 import jakarta.persistence.EntityManager;
 
 /** 비관적 락(#40)의 락 대기 초과 응답과, 좌석 여러 개를 서로 다른 순서로 요청할 때의 교착 여부. */
@@ -48,7 +48,7 @@ import jakarta.persistence.EntityManager;
 @Import(TestcontainersConfiguration.class)
 class ReservationSeatLockTest {
 
-    @Autowired ReservationService reservationService;
+    @Autowired ReservationFacade reservationService;
     @Autowired TransactionTemplate tx;
     @Autowired JdbcTemplate jdbc;
     @Autowired EntityManager em;
