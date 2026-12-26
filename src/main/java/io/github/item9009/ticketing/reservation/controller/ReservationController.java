@@ -23,7 +23,6 @@ import io.github.item9009.ticketing.reservation.dto.ReservationDetailResponse;
 import io.github.item9009.ticketing.reservation.dto.ReservationRequest;
 import io.github.item9009.ticketing.reservation.dto.ReservationResponse;
 import io.github.item9009.ticketing.reservation.dto.ReservationSummaryResponse;
-import io.github.item9009.ticketing.reservation.service.ReservationFacade;
 import io.github.item9009.ticketing.reservation.service.ReservationService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -40,13 +39,12 @@ import lombok.RequiredArgsConstructor;
 public class ReservationController {
 
     private final ReservationService reservationService;
-    private final ReservationFacade reservationFacade;
 
     @Operation(summary = "R1. 예매")
     @PostMapping("/reservations")
     ResponseEntity<ReservationResponse> reserve(
             @Parameter(hidden = true) @AuthenticationPrincipal LoginMember loginMember, @Valid @RequestBody ReservationRequest request) {
-        ReservationResponse response = reservationFacade.reserve(loginMember.memberId(), request);
+        ReservationResponse response = reservationService.reserve(loginMember.memberId(), request);
         return ResponseEntity.created(URI.create("/api/v1/reservations/" + response.reservationNo()))
                 .body(response);
     }

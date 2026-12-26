@@ -62,11 +62,7 @@ public class ReservationService {
      * 검증 순서는 api-spec R1을 따릅니다 (싼 검증부터).
      * 동시성 제어는 {@code app.reservation.lock-strategy}로 고릅니다. {@code none}이면 좌석 상태 확인(8)과
      * 변경(9) 사이에 다른 요청이 끼어들어 같은 좌석이 두 번 예매될 수 있고 (ADR-002, #37, #45),
-     * {@code pessimistic}이면 6번에서 좌석 행을 잠가 확인부터 변경·커밋까지를 한 요청씩 처리합니다. (#40)
-     * {@code optimistic}이면 읽은 version과 같을 때만 좌석을 바꾸고, 다르면 다른 요청이 먼저 바꾼 것이므로
-     * 재시도 없이 SEAT_ALREADY_RESERVED로 실패시킵니다. (#41)
-     * {@code redis}이면 이 메서드를 부르기 전에 {@link ReservationFacade}가 좌석 락을 잡고, 이 메서드는 락 없는
-     * {@code none}과 같은 쿼리를 보냅니다. 락은 이 트랜잭션이 커밋된 뒤에 풀립니다. (#43)
+     * {@code pessimistic}(기본)이면 6번에서 좌석 행을 잠가 확인부터 변경·커밋까지를 한 요청씩 처리합니다. (#40, ADR-015)
      */
     @Transactional
     public ReservationResponse reserve(Long memberId, ReservationRequest request) {
@@ -97,37 +93,19 @@ public class ReservationService {
             throw new BusinessException(ErrorCode.SEAT_ALREADY_RESERVED);
         }
         // 9. 좌석 상태 변경과 예매 저장을 같은 트랜잭션에서
-        boolean optimistic = properties.lockStrategy() == ReservationProperties.LockStrategy.OPTIMISTIC;
-        if (!optimistic) {
-            seats.forEach(ScheduleSeat::reserve);
-        }
+        seats.forEach(ScheduleSeat::reserve);
         int totalPrice = seats.stream().mapToInt(seat -> seat.getSeatGrade().getPrice()).sum();
         Reservation reservation = reservationRepository.save(Reservation.confirm(
                 newReservationNo(schedule.getStartAt().toLocalDate()),
                 memberRepository.getReferenceById(memberId), schedule, totalPrice, now));
         List<ReservationSeat> reservationSeats = reservationSeatRepository.saveAll(
                 seats.stream().map(seat -> ReservationSeat.of(reservation, seat)).toList());
-        if (optimistic) {
-            // 엔티티 변경은 커밋 때 INSERT 뒤에 UPDATE로 나가므로, 같은 위치에서 버전 조건 UPDATE를 한다.
-            reserveWithVersionCheck(seats, now);
-        }
         return ReservationResponse.of(reservation, reservationSeats);
-    }
-
-    /** 읽은 뒤 다른 요청이 좌석을 바꿨으면(0행) 예매를 실패시킨다. 재시도하지 않는다. 좌석은 id 순으로 갱신한다. (#41) */
-    private void reserveWithVersionCheck(List<ScheduleSeat> seats, LocalDateTime now) {
-        seats.stream().sorted(Comparator.comparing(ScheduleSeat::getId)).forEach(seat -> {
-            if (scheduleSeatRepository.reserveIfVersionMatches(seat.getId(), seat.getVersion(), now) == 0) {
-                throw new BusinessException(ErrorCode.SEAT_ALREADY_RESERVED);
-            }
-        });
     }
 
     private List<ScheduleSeat> findSeats(Long scheduleId, List<Long> seatIds) {
         return switch (properties.lockStrategy()) {
-            // 낙관적 락도 읽을 때는 잠그지 않는다. 충돌은 UPDATE의 버전 비교로 알아낸다. (#41)
-            // 분산락도 DB에서는 잠그지 않는다. 락은 트랜잭션 바깥에서 이미 잡혀 있다. (#43)
-            case NONE, OPTIMISTIC, REDIS -> scheduleSeatRepository.findWithGradeByScheduleIdAndIdIn(scheduleId, seatIds);
+            case NONE -> scheduleSeatRepository.findWithGradeByScheduleIdAndIdIn(scheduleId, seatIds);
             // 잠금은 id 순이라 응답용으로 다시 정렬한다. 등급(가격)은 지연 로딩으로 읽는다.
             case PESSIMISTIC -> scheduleSeatRepository.findForUpdateByScheduleIdAndIdIn(scheduleId, seatIds).stream()
                     .sorted(SEAT_ORDER)

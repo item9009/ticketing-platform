@@ -35,15 +35,8 @@ spring:
 
 app:
   reservation:
-    # 예매 동시성 제어 방식: pessimistic(좌석 FOR UPDATE) | optimistic(version 비교) | redis(Redis 좌석 분산락, Redis 필요) | none(락 없음, 중복 예매 재현·비교용). 방식 비교는 #44
+    # 예매 동시성 제어 방식: pessimistic(좌석 FOR UPDATE, 기본) | none(락 없음, 중복 예매 재현·비교용). 선택 이유는 ADR-015
     lock-strategy: ${RESERVATION_LOCK_STRATEGY:pessimistic}
-    # redis 방식에서만 쓴다. 좌석 락을 기다리는 시간(넘으면 409 SEAT_BUSY)과 락을 쥘 수 있는 최대 시간
-    lock-wait: 5s
-    lock-lease: 10s
-  # redis 방식에서만 연결한다. 운영 서버(compose.prod.yaml)에는 Redis가 없다 (ADR-013)
-  redis:
-    host: ${REDIS_HOST:localhost}
-    port: ${REDIS_PORT:6379}
   jwt:
     # 32바이트 이상이 없으면 시작에 실패합니다. 로컬의 gradlew bootRun·test는 build.gradle이 개발용 키를 넣습니다.
     secret: ${JWT_SECRET:}

@@ -28,12 +28,12 @@
 k6를 설치하지 않고 `grafana/k6` 이미지를 씁니다. 서버는 호스트에서 `bootRun`으로 띄우고, k6 컨테이너는 `host.docker.internal`로 접근합니다.
 
 ```powershell
-# 1. DB (락 방식이 redis일 때는 Redis도 함께 뜬다)
+# 1. DB
 docker compose up -d
 
 # 2. 서버: 관리자 계정과 락 방식을 지정하고, SQL 로그는 끈다 (측정을 방해한다)
 $env:ADMIN_EMAIL='admin@example.com'; $env:ADMIN_PASSWORD='<관리자 비밀번호>'
-$env:RESERVATION_LOCK_STRATEGY='pessimistic'     # none | pessimistic | optimistic | redis
+$env:RESERVATION_LOCK_STRATEGY='pessimistic'     # none | pessimistic
 $env:LOGGING_LEVEL_ORG_HIBERNATE_SQL='info'
 .\gradlew.bat bootRun
 
@@ -48,15 +48,17 @@ docker run --rm -v "${PWD}/k6:/scripts" `
 
 ## 방식 비교 자동 실행 (`k6/compare.ps1`, #44)
 
-방식(`none`·`pessimistic`·`optimistic`·`redis`)마다 서버를 `java -jar`로 새로 띄우고, 워밍업(결과 버림) 뒤 hot-seat·spread를 각 3회 돌려 중앙값을 낸다. 실행 사이에는 `k6/cleanup.sql`로 k6가 만든 데이터를 지워 뒤에 도는 방식이 불리해지지 않게 한다. 결과 원본은 `k6/results/<시각>/`(git 제외)에 남는다. 전체는 30분 안팎 걸리고, 그동안 PC를 다른 일에 쓰면 값이 흔들린다.
+방식(기본 `none`·`pessimistic`)마다 서버를 `java -jar`로 새로 띄우고, 워밍업(결과 버림) 뒤 hot-seat·spread를 각 3회 돌려 중앙값을 낸다. 실행 사이에는 `k6/cleanup.sql`로 k6가 만든 데이터를 지워 뒤에 도는 방식이 불리해지지 않게 한다. 결과 원본은 `k6/results/<시각>/`(git 제외)에 남는다. 전체는 30분 안팎 걸리고, 그동안 PC를 다른 일에 쓰면 값이 흔들린다.
 
 ```powershell
-docker compose up -d                        # MySQL, Redis (Prometheus·Grafana까지 켜 두면 풀 지표도 요약에 들어간다)
+docker compose --profile monitoring up -d   # MySQL (Prometheus·Grafana까지 켜 두면 풀 지표도 요약에 들어간다)
 $env:ADMIN_EMAIL='admin@example.com'; $env:ADMIN_PASSWORD='<관리자 비밀번호>'
-.\k6\compare.ps1                            # 옵션: -Strategies pessimistic,redis -Runs 1 -PoolSize 10 -Vus 50
+.\k6\compare.ps1                            # 옵션: -Strategies pessimistic -Runs 1 -PoolSize 10 -Vus 50
 ```
 
 결과 표와 해석은 README 11장 "락 방식 비교 (#44)".
+
+> **낙관적 락·Redis 분산락은 #44에서 지웠다** (ADR-015). 네 방식을 다시 비교하려면 태그 `lock-comparison`을 체크아웃해서(`git switch --detach lock-comparison`) `-Strategies none,pessimistic,optimistic,redis`로 실행한다. 그 시점에는 `docker compose up -d`로 Redis도 함께 띄워야 한다.
 
 ## 수집하는 값
 
@@ -78,7 +80,7 @@ docker exec -i ticketing-mysql mysql -uticketing -pticketing ticketing < k6/dupl
 
 ## 측정할 때 맞춰야 하는 조건
 
-- 서버·MySQL·Redis·k6가 같은 PC에서 돕니다. 절대 수치보다 **같은 조건에서 방식을 바꿔 비교**하는 용도입니다. 방식 사이에는 서버만 다시 띄우고, 사용자 수·좌석 수·SQL 로그 설정은 그대로 둡니다.
+- 서버·MySQL·k6가 같은 PC에서 돕니다. 절대 수치보다 **같은 조건에서 방식을 바꿔 비교**하는 용도입니다. 방식 사이에는 서버만 다시 띄우고, 사용자 수·좌석 수·SQL 로그 설정은 그대로 둡니다.
 - Hibernate SQL 로그(`org.hibernate.SQL: debug`)가 기본으로 켜져 있어서 끄고 잽니다. spread(1,000좌석)에서 껐을 때 p95가 358ms에서 298ms로 줄었습니다. TPS 비교는 아래 "TPS 집계 오류" 때문에 쓰지 못합니다.
 - 앞 구간(`setup()`)의 BCrypt가 CPU를 쓰므로, 좌석이 많을수록 준비 시간이 깁니다 (4,000좌석이면 회원 1,000명, 약 40초). 부하 구간은 10~20초 정도로 짧아서, 모니터링(Prometheus 수집 간격 2초)으로 볼 때는 `SEATS=4000`처럼 늘려서 잽니다. 모니터링은 [monitoring.md](monitoring.md).
 - DB 커넥션 풀은 Hikari 기본(10개)입니다. 방식을 비교하는 동안 바꾸지 않습니다. 바꾸면 함께 기록합니다.

@@ -50,9 +50,6 @@ dependencies {
     runtimeOnly 'org.flywaydb:flyway-mysql'
     runtimeOnly 'com.mysql:mysql-connector-j'
 
-    // Redis 분산락 (#43). 스타터가 아닌 코어만 쓰고 클라이언트 빈은 직접 만든다. BOM에 없어 버전을 명시한다.
-    implementation 'org.redisson:redisson:4.9.0'
-
     // Lombok
     compileOnly 'org.projectlombok:lombok'
     annotationProcessor 'org.projectlombok:lombok'

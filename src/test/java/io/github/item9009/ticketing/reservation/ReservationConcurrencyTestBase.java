@@ -11,7 +11,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import io.github.item9009.ticketing.reservation.ReservationRaceScenario.Result;
-import io.github.item9009.ticketing.reservation.service.ReservationFacade;
+import io.github.item9009.ticketing.reservation.service.ReservationService;
 import jakarta.persistence.EntityManager;
 
 /**
@@ -24,7 +24,7 @@ abstract class ReservationConcurrencyTestBase {
     static final int ROUNDS = 20;
 
     @Autowired
-    ReservationFacade reservationService;
+    ReservationService reservationService;
 
     @Autowired
     TransactionTemplate tx;
