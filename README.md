@@ -391,7 +391,7 @@ EC2 생성부터 재배포·백업까지의 절차는 [docs/deploy.md](docs/depl
 
 **hot-seat (같은 좌석에 몰림, 좌석 20개 × 50명 × 3회)**
 
-| 방식 | 중복 예매 (3회 합) | 라운드당 성공 | 실패 응답 구성 (라운드당 중앙값) | p95 (ms) |
+| 방식 | 중복 예매 (3회 합) | 실행당 성공 | 실패 응답 구성 (실행당 중앙값, 요청 1,000건) | p95 (ms) |
 |---|---|---|---|---|
 | 락 없음 (none) | **37건** (9~16건/회) | 32 (29~36) | `SEAT_ALREADY_RESERVED` 790, `SEAT_BUSY`(교착) 179 | 113 (98~127) |
 | 비관적 락 | 0 | 20 | `SEAT_ALREADY_RESERVED` 980 | 197 (194~306) |
@@ -578,3 +578,4 @@ EC2 생성부터 재배포·백업까지의 절차는 [docs/deploy.md](docs/depl
 - [x] 2개월차: 중복 예매 재현 → 원인 분석 → 비관적 락·낙관적 락·Redis 분산락 비교 → 비관적 락 선택 (ADR-015)
 - [x] 2개월차: k6 부하 테스트 시나리오 → [docs/load-test.md](docs/load-test.md)
 - [x] 2개월차: Prometheus·Grafana 모니터링 (로컬 전용) → [docs/monitoring.md](docs/monitoring.md)
+- [x] 2개월차: 블로그 1편 → [같은 좌석이 두 번 팔렸다: 좌석 예매 동시성 제어 비교](https://blog.naver.com/item9009/224532395713) (#48)
