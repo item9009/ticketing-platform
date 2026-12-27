@@ -91,12 +91,31 @@ curl http://localhost/actuator/health   # {"status":"UP"}
 
 ## 4. 새 버전 배포
 
+서버가 중지돼 있으면 먼저 시작하고, 바뀐 퍼블릭 IP를 콘솔에서 확인한다.
+
 ```bash
 cd ticketing-platform
-git pull
-docker compose -f compose.prod.yaml up -d --build app   # MySQL은 그대로 두고 앱만 다시 빌드·실행
+
+# 1. DB 백업. 앱이 시작될 때 Flyway가 스키마를 바꿀 수 있다. 파일 크기가 0이 아닌지 확인한다
+docker exec ticketing-prod-mysql sh -c 'mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" --single-transaction ticketing' > ~/backup-$(date +%F).sql
+ls -lh ~/backup-*.sql
+
+# 2. 반드시 main에서 빌드한다. git pull만 하면 서버가 다른 브랜치에 있을 때 예전 코드가 다시 빌드된다
+git fetch origin
+git switch main
+git pull --ff-only
+git log --oneline -1   # GitHub main의 최신 커밋과 같은지 확인
+
+# 3. MySQL은 그대로 두고 앱만 다시 빌드·실행
+docker compose -f compose.prod.yaml up -d --build app
 docker image prune -f
+
+# 4. 30초쯤 뒤 확인
+docker compose -f compose.prod.yaml logs app | grep -iE "flyway|migrat|Started|ERROR"
+curl http://localhost/actuator/health   # {"status":"UP"}
 ```
+
+헬스 체크가 `UP`이어도 새 버전이라는 뜻은 아니다. 커밋 해시와 마이그레이션 로그를 함께 본다.
 
 ## 5. 다른 PC에서 작업하기
 
@@ -122,3 +141,18 @@ docker image prune -f
 | 메모리 | 앱 342MB / 768MB, MySQL 476MB / 640MB, 서버 여유 약 470MB + 스왑 2GB |
 | API | 회원가입 201 → 로그인 토큰 발급 → 내 정보 200, 토큰 없이 401 (Problem Details) |
 | 외부에서 3306 | 접속 불가 (의도대로) |
+
+## 8. 재배포 기록 (2026-12-27, 2개월차 버전)
+
+`c94da08`(#58)을 배포했다. 접속은 EC2 Instance Connect를 사용했다.
+
+| 항목 | 결과 |
+|---|---|
+| Flyway | V1 → V3 (V2 `version` 컬럼 추가, V3 삭제. 적용 0.42초) |
+| 앱 기동 | 14.49초 |
+| 헬스 체크·Swagger·공연 목록 (외부) | HTTP 200 |
+| `/actuator/prometheus` (외부) | HTTP 404 (운영은 health만 노출, ADR-014) |
+
+예매 API는 운영 서버에서 따로 호출하지 않았다.
+
+**문제:** 첫 시도에서는 예전 코드가 다시 빌드됐다. 서버가 1개월차 배포 때의 `chore/11-deploy` 브랜치(`d80dd37`)에 남아 있어 `git pull`로는 `main`의 변경을 받지 못했다. 컨테이너가 새로 뜨고 헬스 체크도 `UP`이라 겉으로는 성공처럼 보였고, 빌드 로그의 jar 복사 단계가 `CACHED`인 것을 보고 커밋을 확인해 알았다. 4절에 `git switch main`과 커밋 확인을 추가했다.
